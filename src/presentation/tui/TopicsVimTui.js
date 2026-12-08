@@ -3,7 +3,12 @@ import {
   SNOOZE_PRESETS,
   parseDateOrDurationInput,
 } from "#domain/value-objects/SnoozeSchedule.js";
-import { formatTimestamp, padOrTruncate, term } from "./TerminalHelpers.js";
+import {
+  formatTimestamp,
+  padOrTruncate,
+  stringWidth,
+  term,
+} from "./TerminalHelpers.js";
 import { sanitizeText } from "./TextSanitizer.js";
 
 export function runVimTui({
@@ -235,11 +240,11 @@ export function runVimTui({
           const unreadTag =
             item.unreadCount > 0 ? ` (${item.unreadCount} unread)` : "";
           const rightMeta = ` ${item.groupTitle} │ ${item.lastMsgFormatted}${unreadTag}${stateTag}`;
-          const maxTitleWidth = Math.max(12, cols - 2 - [...rightMeta].length);
+          const maxTitleWidth = Math.max(12, cols - 2 - stringWidth(rightMeta));
           const leftTitle = padOrTruncate(item.topicName, maxTitleWidth);
           const paddedMeta = padOrTruncate(
             rightMeta,
-            cols - 2 - [...leftTitle].length,
+            cols - 2 - stringWidth(leftTitle),
           );
 
           if (selected) {
