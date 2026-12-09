@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import dotenv from "dotenv";
 import crypto from "node:crypto";
 
 import { resolveAppPaths } from "#infrastructure/os/AppPaths.js";
@@ -52,7 +51,11 @@ ensurePrivateDir(paths.dbPath);
 ensurePrivateDir(paths.filesPath);
 ensurePrivateDir(paths.dataDir);
 
-dotenv.config({ path: paths.envPath, quiet: true });
+try {
+  process.loadEnvFile(paths.envPath);
+} catch (err) {
+  if (err?.code !== "ENOENT") throw err;
+}
 
 const policy = policyLoader.buildCorporatePolicy(process.env);
 const vault = new KeychainVault({ baseDir: paths.configDir });
