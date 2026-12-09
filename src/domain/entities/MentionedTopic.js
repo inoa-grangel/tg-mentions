@@ -79,3 +79,13 @@ export function evaluateHideState(
 
   return null;
 }
+
+export function sortTopics(items, field = "msg", dir = "desc") {
+  const key = field === "mention" ? "lastMentionDate" : "lastMessageDate";
+  const sign = dir === "asc" ? 1 : -1;
+  return [...items].sort(
+    (a, b) =>
+      ((a[key] ?? a.lastMessageDate) - (b[key] ?? b.lastMessageDate)) * sign ||
+      (a.lastMessageDate - b.lastMessageDate) * sign,
+  );
+}
