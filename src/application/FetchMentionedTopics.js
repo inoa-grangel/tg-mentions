@@ -39,7 +39,12 @@ export class FetchMentionedTopics {
       const keyStr = topicKey.toString();
 
       const hiddenRecord = this.topicRepository.get(keyStr);
-      const activeHide = evaluateHideState(hiddenRecord, item.lastMessageDate);
+      const activeHide = evaluateHideState(
+        hiddenRecord,
+        item.lastMessageDate,
+        Date.now(),
+        item.lastMentionDate,
+      );
 
       if (hiddenRecord && !activeHide) {
         this.topicRepository.unhide(keyStr);
@@ -70,6 +75,7 @@ export class FetchMentionedTopics {
           groupTitle: sanitizeText(item.groupTitle) || `Group ${item.chatId}`,
           topicName: sanitizeText(item.topicName) || `Topic ${item.topicId}`,
           lastMessageDate: item.lastMessageDate,
+          lastMentionDate: item.lastMentionDate,
           lastMsgFormatted: formatTimestamp(item.lastMessageDate),
           unreadCount: item.unreadCount,
           hideMode: activeHide?.mode ?? null,

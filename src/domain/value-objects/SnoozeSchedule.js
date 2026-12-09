@@ -10,6 +10,11 @@ export const HIDE_MENU_OPTIONS = Object.freeze([
     key: "3",
     label: "Hide until new message or after a date...",
   },
+  {
+    type: "until_mention",
+    key: "4",
+    label: "Hide until new mention or reply",
+  },
 ]);
 
 export function getNextMorning(hour, now = new Date()) {

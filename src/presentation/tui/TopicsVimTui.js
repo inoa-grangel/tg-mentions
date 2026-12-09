@@ -127,7 +127,7 @@ export function runVimTui({
           {
             type: "sub",
             text: padOrTruncate(
-              "  Shortcuts: d = forever • m = until new message • s = until message or date",
+              "  Shortcuts: d = forever • m = until msg • M = until mention/reply • s = snooze",
               cols,
             ),
           },
@@ -235,6 +235,7 @@ export function runVimTui({
           let stateTag = "";
           if (item.hideMode === "forever") stateTag = " [forever]";
           else if (item.hideMode === "until_message") stateTag = " [until-msg]";
+          else if (item.hideMode === "until_mention") stateTag = " [until-@]";
           else if (item.hideMode === "snooze") stateTag = " [zzz]";
 
           const unreadTag =
@@ -303,7 +304,7 @@ export function runVimTui({
         term.hideCursor(false);
       } else if (mode === "HIDE_MENU") {
         term.dim(
-          "1-3 or ↑/↓: choose hide option • Enter: confirm • Esc: cancel",
+          "1-4 or ↑/↓: choose hide option • Enter: confirm • Esc: cancel",
         );
         term.styleReset();
       } else if (mode === "SNOOZE_DATE") {
@@ -313,7 +314,7 @@ export function runVimTui({
         term.styleReset();
       } else {
         term.dim(
-          "y/Y: copy app/web link • h: hide menu • d: forever • m: until msg • s: msg/date • u: unhide • r: reload",
+          "y/Y: copy app/web link • h: hide menu • d: forever • m/M: msg/mention • s: snooze • u: unhide • r: reload",
         );
         term.styleReset();
       }
@@ -335,6 +336,8 @@ export function runVimTui({
         setStatus(`Hidden forever: "${target.topicName}"`);
       } else if (hideMode === "until_message") {
         setStatus(`Hidden until new message: "${target.topicName}"`);
+      } else if (hideMode === "until_mention") {
+        setStatus(`Hidden until new mention/reply: "${target.topicName}"`);
       } else if (hideMode === "snooze" && hideUntil) {
         const untilStr = formatTimestamp(Math.floor(hideUntil / 1000));
         setStatus(
@@ -432,6 +435,12 @@ export function runVimTui({
             argStr === "2"
           ) {
             applyHide(current, "until_message");
+          } else if (
+            argStr === "mention" ||
+            argStr === "@" ||
+            argStr === "4"
+          ) {
+            applyHide(current, "until_mention");
           } else {
             const until = parseDateOrDurationInput(argStr);
             if (!until) {
@@ -457,6 +466,14 @@ export function runVimTui({
             setStatus("No topic selected", true);
           } else {
             applyHide(current, "until_message");
+          }
+          break;
+        case "M":
+        case "mention":
+          if (!current) {
+            setStatus("No topic selected", true);
+          } else {
+            applyHide(current, "until_mention");
           }
           break;
         case "s":
@@ -614,6 +631,10 @@ export function runVimTui({
             applyHide(target, "until_message");
             mode = "NORMAL";
             render();
+          } else if (opt.type === "until_mention") {
+            applyHide(target, "until_mention");
+            mode = "NORMAL";
+            render();
           } else if (opt.type === "snooze") {
             snoozeCursor = 0;
             mode = "SNOOZE_DATE";
@@ -629,7 +650,7 @@ export function runVimTui({
         } else if (name === "DOWN" || name === "j") {
           hideMenuCursor = (hideMenuCursor + 1) % HIDE_MENU_OPTIONS.length;
           render();
-        } else if (name === "1" || name === "2" || name === "3") {
+        } else if (name === "1" || name === "2" || name === "3" || name === "4") {
           selectHideOption(Number(name) - 1);
         } else if (name === "ENTER" || name === "KP_ENTER") {
           selectHideOption(hideMenuCursor);
@@ -743,6 +764,12 @@ export function runVimTui({
         const target = visible[cursor];
         if (target) {
           applyHide(target, "until_message");
+          render();
+        }
+      } else if (name === "M") {
+        const target = visible[cursor];
+        if (target) {
+          applyHide(target, "until_mention");
           render();
         }
       } else if (name === "s") {

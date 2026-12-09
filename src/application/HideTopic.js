@@ -14,8 +14,11 @@ export class HideTopic {
       topicName: sanitizeText(topic.topicName),
       groupTitle: sanitizeText(topic.groupTitle),
       hideMode,
-      hideUntil,
-      lastMessageDateAtHide: topic.lastMessageDate,
+      // shortcut: reuses last_message_date_at_hide for mention timestamp; add a column if a mode ever needs both
+      lastMessageDateAtHide:
+        hideMode === "until_mention"
+          ? topic.lastMentionDate
+          : topic.lastMessageDate,
     });
 
     topic.applyHide(hideMode, hideUntil);

@@ -132,6 +132,7 @@ export class TdlibTelegramGateway extends TelegramGateway {
             groupTitle: safeGroupTitle,
             topicName: topic.info.name,
             lastMessageDate,
+            lastMentionDate: latestMention.date,
             unreadCount: topic.unread_mention_count,
             username,
             supergroupId: supergroup.id,
