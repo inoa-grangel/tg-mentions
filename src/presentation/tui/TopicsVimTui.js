@@ -1,3 +1,4 @@
+import { sortTopics } from "#domain/entities/MentionedTopic.js";
 import {
   HIDE_MENU_OPTIONS,
   SNOOZE_PRESETS,
@@ -28,6 +29,8 @@ export function runVimTui({
     let allItems = [...initialItems];
     let showHidden = initialShowAll;
     let isReloading = false;
+    let sortBy = "msg";
+    let sortDir = "desc";
     let mode = "NORMAL";
     let commandBuffer = "";
     let searchQuery = "";
@@ -42,7 +45,7 @@ export function runVimTui({
 
     const getVisibleItems = () => {
       const q = searchQuery.trim().toLowerCase();
-      return allItems.filter((item) => {
+      const filtered = allItems.filter((item) => {
         if (!showHidden && item.hideMode !== null) return false;
         if (!q) return true;
         return (
@@ -50,6 +53,7 @@ export function runVimTui({
           item.groupTitle.toLowerCase().includes(q)
         );
       });
+      return sortTopics(filtered, sortBy, sortDir);
     };
 
     const setStatus = (msg, isError = false) => {
@@ -102,7 +106,8 @@ export function runVimTui({
       const filterBadge = searchQuery ? ` [/${searchQuery}]` : "";
       const hiddenBadge = showHidden ? " [+hidden]" : "";
       const reloadBadge = isReloading ? " [reloading...]" : "";
-      const headerText = ` tg-mentions (${visible.length}/${allItems.length})${filterBadge}${hiddenBadge}${reloadBadge}`;
+      const sortBadge = ` [${sortBy} ${sortDir === "asc" ? "↑" : "↓"}]`;
+      const headerText = ` tg-mentions (${visible.length}/${allItems.length})${sortBadge}${filterBadge}${hiddenBadge}${reloadBadge}`;
       term.bgWhite.black.bold(padOrTruncate(headerText, cols));
       term.styleReset();
 
@@ -240,7 +245,11 @@ export function runVimTui({
 
           const unreadTag =
             item.unreadCount > 0 ? ` (${item.unreadCount} unread)` : "";
-          const rightMeta = ` ${item.groupTitle} │ ${item.lastMsgFormatted}${unreadTag}${stateTag}`;
+          const dateLabel =
+            sortBy === "mention"
+              ? formatTimestamp(item.lastMentionDate ?? item.lastMessageDate)
+              : item.lastMsgFormatted;
+          const rightMeta = ` ${item.groupTitle} │ ${dateLabel}${unreadTag}${stateTag}`;
           const maxTitleWidth = Math.max(12, cols - 2 - stringWidth(rightMeta));
           const leftTitle = padOrTruncate(item.topicName, maxTitleWidth);
           const paddedMeta = padOrTruncate(
@@ -314,7 +323,7 @@ export function runVimTui({
         term.styleReset();
       } else {
         term.dim(
-          "y/Y: copy app/web link • h: hide menu • d: forever • m/M: msg/mention • s: snooze • u: unhide • r: reload",
+          "y/Y: copy app/web link • h: hide menu • d: forever • m/M: msg/mention • s/S: snooze/sort • u: unhide • r: reload",
         );
         term.styleReset();
       }
@@ -526,9 +535,37 @@ export function runVimTui({
           searchQuery = "";
           setStatus("Filter cleared");
           break;
+        case "sort": {
+          const tokens = args.map((a) => a.toLowerCase());
+          let nextBy = sortBy;
+          let nextDir =
+            tokens.length === 0 ? (sortDir === "desc" ? "asc" : "desc") : sortDir;
+          let valid = true;
+
+          for (const t of tokens) {
+            if (t === "msg" || t === "message") nextBy = "msg";
+            else if (t === "mention" || t === "@") nextBy = "mention";
+            else if (t === "asc" || t === "desc") nextDir = t;
+            else valid = false;
+          }
+
+          if (!valid) {
+            setStatus(
+              `Invalid sort "${argStr}" (use [msg|mention] [asc|desc])`,
+              true,
+            );
+          } else {
+            sortBy = nextBy;
+            sortDir = nextDir;
+            cursor = 0;
+            scrollOffset = 0;
+            setStatus(`Sorted by ${sortBy} date (${sortDir})`);
+          }
+          break;
+        }
         case "help":
           setStatus(
-            ":hide [forever|msg|1h|2026-11-30] | :unhide | :all | :reload | :q",
+            ":hide [forever|msg|mention|1h] | :sort [msg|mention] [asc|desc] | :unhide | :all | :r | :q",
           );
           break;
         case "y":
@@ -778,6 +815,17 @@ export function runVimTui({
           mode = "SNOOZE_DATE";
           render();
         }
+      } else if (name === "S") {
+        if (sortDir === "desc") {
+          sortDir = "asc";
+        } else {
+          sortDir = "desc";
+          sortBy = sortBy === "msg" ? "mention" : "msg";
+        }
+        cursor = 0;
+        scrollOffset = 0;
+        setStatus(`Sorted by ${sortBy} date (${sortDir})`);
+        render();
       } else if (name === "u") {
         const target = visible[cursor];
         if (target && target.hideMode !== null) {
