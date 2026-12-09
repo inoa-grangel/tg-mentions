@@ -6,6 +6,7 @@ export class MentionedTopic {
     groupTitle,
     topicName,
     lastMessageDate,
+    lastMentionDate = lastMessageDate,
     lastMsgFormatted,
     unreadCount,
     hideMode = null,
@@ -19,6 +20,7 @@ export class MentionedTopic {
     this.groupTitle = groupTitle;
     this.topicName = topicName;
     this.lastMessageDate = lastMessageDate;
+    this.lastMentionDate = lastMentionDate;
     this.lastMsgFormatted = lastMsgFormatted;
     this.unreadCount = unreadCount;
     this.hideMode = hideMode;
@@ -46,11 +48,18 @@ export function evaluateHideState(
   record,
   currentLastMessageDate,
   now = Date.now(),
+  currentLastMentionDate = currentLastMessageDate,
 ) {
   if (!record) return null;
 
   if (record.hideMode === "forever") {
     return { mode: "forever", hideUntil: null };
+  }
+
+  if (record.hideMode === "until_mention") {
+    return currentLastMentionDate > record.lastMessageDateAtHide
+      ? null
+      : { mode: "until_mention", hideUntil: null };
   }
 
   if (currentLastMessageDate > record.lastMessageDateAtHide) {
