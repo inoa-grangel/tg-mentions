@@ -29,6 +29,7 @@
     "verify:tdlib": "node -e \"import('node:fs').then(async fs => { const { getTdjson } = await import('prebuilt-tdlib'); const crypto = await import('node:crypto'); const p = getTdjson(); console.log(p, crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex')); })\""
   },
   "dependencies": {
+    "@napi-rs/keyring": "^2.1.2",
     "commander": "^15.1.0",
     "dotenv": "18.0.10",
     "prebuilt-tdlib": "0.1008071.0",
