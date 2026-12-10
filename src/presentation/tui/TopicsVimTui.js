@@ -1,4 +1,4 @@
-import { sortTopics } from "#domain/entities/MentionedTopic.js";
+import { sortTopics, groupTopicsByPriority } from "#domain/entities/MentionedTopic.js";
 import {
   formatSnoozeRemaining,
   getSnoozePresets,
@@ -74,7 +74,7 @@ export function runVimTui({
       render();
     };
 
-    const getVisibleItems = () => {
+    const getVisibleData = () => {
       const q = searchQuery.trim().toLowerCase();
       const filtered = allItems.filter((item) => {
         if (!showHidden && item.hideMode !== null) return false;
@@ -84,7 +84,42 @@ export function runVimTui({
           item.groupTitle.toLowerCase().includes(q)
         );
       });
-      return sortTopics(filtered, sortBy, sortDir);
+
+      // Modo padrão (sem 'a'): lista plana normal
+      if (!showHidden) {
+        const sorted = sortTopics(filtered, sortBy, sortDir);
+        return {
+          visible: sorted,
+          rows: sorted.map((item, idx) => ({
+            type: "item",
+            item,
+            itemIndex: idx,
+          })),
+        };
+      }
+
+      // Modo 'a' (+hidden): agrupado por prioridade com cabeçalhos
+      const groups = groupTopicsByPriority(filtered, sortBy, sortDir);
+      const visible = [];
+      const rows = [];
+
+      for (const group of groups) {
+        rows.push({
+          type: "header",
+          label: group.label,
+          count: group.items.length,
+        });
+        for (const item of group.items) {
+          rows.push({
+            type: "item",
+            item,
+            itemIndex: visible.length,
+          });
+          visible.push(item);
+        }
+      }
+
+      return { visible, rows };
     };
 
     const setStatus = (msg, isError = false) => {
@@ -119,16 +154,25 @@ export function runVimTui({
     const render = () => {
       const cols = Math.max(40, term.width || 80);
       const rows = Math.max(12, term.height || 24);
-      const visible = getVisibleItems();
+      const { visible, rows: displayRows } = getVisibleData();
 
       if (cursor >= visible.length) {
         cursor = Math.max(0, visible.length - 1);
       }
 
       const viewportHeight = Math.max(3, rows - 3);
-      if (cursor < scrollOffset) scrollOffset = cursor;
-      if (cursor >= scrollOffset + viewportHeight) {
-        scrollOffset = cursor - viewportHeight + 1;
+
+      const selectedRowIdx = displayRows.findIndex(
+        (r) => r.type === "item" && r.itemIndex === cursor,
+      );
+      const activeRow = selectedRowIdx !== -1 ? selectedRowIdx : 0;
+
+      if (activeRow < scrollOffset) scrollOffset = activeRow;
+      if (activeRow >= scrollOffset + viewportHeight) {
+        scrollOffset = activeRow - viewportHeight + 1;
+      }
+      if (scrollOffset === 1 && displayRows[0]?.type === "header") {
+        scrollOffset = 0;
       }
 
       term.hideCursor(true);
@@ -199,7 +243,7 @@ export function runVimTui({
           term.moveTo(1, 2 + r).eraseLine();
           const idx = scrollOffset + r;
 
-          if (idx >= visible.length) {
+          if (idx >= displayRows.length) {
             if (visible.length === 0 && r === 0) {
               term.dim(
                 padOrTruncate(
@@ -214,8 +258,16 @@ export function runVimTui({
             continue;
           }
 
-          const item = visible[idx];
-          const selected = idx === cursor;
+          const entry = displayRows[idx];
+          if (entry.type === "header") {
+            const sectionText = ` ── ${entry.label} (${entry.count}) `;
+            term.yellow.bold(padOrTruncate(sectionText, cols));
+            term.styleReset();
+            continue;
+          }
+
+          const item = entry.item;
+          const selected = entry.itemIndex === cursor;
           let stateTag = "";
           if (item.hideMode === "forever") {
             stateTag = " [forever]";
@@ -346,7 +398,7 @@ export function runVimTui({
     const triggerReload = async () => {
       if (isReloading) return;
       isReloading = true;
-      const previousKey = getVisibleItems()[cursor]?.key;
+      const previousKey = getVisibleData().visible[cursor]?.key;
       setStatus("Reloading topics from Telegram...");
       render();
 
@@ -357,7 +409,7 @@ export function runVimTui({
         });
         allItems = refreshed;
 
-        const nextVisible = getVisibleItems();
+        const nextVisible = getVisibleData().visible;
         if (previousKey) {
           const keptIdx = nextVisible.findIndex(
             (item) => item.key === previousKey,
@@ -385,7 +437,7 @@ export function runVimTui({
       const trimmed = rawCmd.trim();
       const [cmd, ...args] = trimmed.split(/\s+/);
       const argStr = args.join(" ");
-      const visible = getVisibleItems();
+      const visible = getVisibleData().visible;
       const current = visible[cursor];
 
       switch (cmd) {
@@ -622,7 +674,7 @@ export function runVimTui({
       if (mode === "SNOOZE_DATE") {
         const selectHidePreset = (index) => {
           const preset = activeSnoozePresets[index];
-          const visible = getVisibleItems();
+          const visible = getVisibleData().visible;
           const target = visible[cursor];
           if (preset && target) {
             applyHide(target, preset.hideMode, preset.until);
@@ -658,7 +710,7 @@ export function runVimTui({
         return;
       }
 
-      const visible = getVisibleItems();
+      const visible = getVisibleData().visible;
 
       if (name === "g") {
         if (pendingG) {
