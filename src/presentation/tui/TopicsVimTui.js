@@ -1,4 +1,7 @@
-import { sortTopics, groupTopicsByPriority } from "#domain/entities/MentionedTopic.js";
+import {
+  sortTopics,
+  groupTopicsByPriority,
+} from "#domain/entities/MentionedTopic.js";
 import {
   formatSnoozeRemaining,
   getSnoozePresets,
@@ -151,6 +154,60 @@ export function runVimTui({
       }
     };
 
+    const formatTopicRow = (item, cols) => {
+      let stateTag = "";
+      if (item.hideMode === "forever") {
+        stateTag = "[forever]";
+      } else if (item.hideMode === "until_message") {
+        stateTag = "[until-msg]";
+      } else if (item.hideMode === "until_mention") {
+        stateTag = "[until-@]";
+      } else if (item.hideMode === "snooze") {
+        if (item.hideUntil) {
+          const d = new Date(item.hideUntil);
+          const shortDate = d.toLocaleDateString("en-US", {
+            month: "short",
+            day: "numeric",
+          });
+          const shortTime = d.toLocaleTimeString("en-US", {
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false,
+          });
+          stateTag = `[zzz ${shortDate} ${shortTime}]`;
+        } else {
+          stateTag = "[zzz]";
+        }
+      }
+
+      const unreadTag = item.unreadCount > 0 ? `(${item.unreadCount})` : "";
+      const statusBadge = [unreadTag, stateTag].filter(Boolean).join(" ");
+
+      const dateLabel =
+        sortBy === "mention"
+          ? formatTimestamp(item.lastMentionDate ?? item.lastMessageDate)
+          : item.lastMsgFormatted;
+      const dateCol = padOrTruncate(dateLabel, 16);
+
+      const groupColWidth = Math.max(14, Math.min(24, Math.floor(cols * 0.22)));
+      const groupCol = padOrTruncate(item.groupTitle, groupColWidth);
+
+      const hasStatusCol = showHidden || statusBadge.length > 0;
+      const statusColWidth = hasStatusCol ? 18 : 0;
+      const statusCol = hasStatusCol
+        ? padOrTruncate(statusBadge.padStart(statusColWidth), statusColWidth)
+        : "";
+
+      const rightMeta = hasStatusCol
+        ? ` ${statusCol} │ ${groupCol} │ ${dateCol}`
+        : ` │ ${groupCol} │ ${dateCol}`;
+
+      const maxTitleWidth = Math.max(10, cols - 2 - stringWidth(rightMeta));
+      const leftTitle = padOrTruncate(item.topicName, maxTitleWidth);
+
+      return { leftTitle, rightMeta };
+    };
+
     const render = () => {
       const cols = Math.max(40, term.width || 80);
       const rows = Math.max(12, term.height || 24);
@@ -183,7 +240,9 @@ export function runVimTui({
       const reloadBadge = isReloading ? " [reloading...]" : "";
       const sortBadge = ` [${sortBy} ${sortDir === "asc" ? "↑" : "↓"}]`;
       const headerText = ` tg-mentions (${visible.length}/${allItems.length})${sortBadge}${filterBadge}${hiddenBadge}${reloadBadge}`;
+      term.moveTo(1, 1);
       term.bgWhite.black.bold(padOrTruncate(headerText, cols));
+      term.bgWhite.eraseLineAfter();
       term.styleReset();
 
       if (mode === "SNOOZE_DATE" && visible[cursor]) {
@@ -268,55 +327,19 @@ export function runVimTui({
 
           const item = entry.item;
           const selected = entry.itemIndex === cursor;
-          let stateTag = "";
-          if (item.hideMode === "forever") {
-            stateTag = " [forever]";
-          } else if (item.hideMode === "until_message") {
-            stateTag = " [until-msg]";
-          } else if (item.hideMode === "until_mention") {
-            stateTag = " [until-@]";
-          } else if (item.hideMode === "snooze") {
-            if (item.hideUntil) {
-              const d = new Date(item.hideUntil);
-              const shortDate = d.toLocaleDateString("en-US", {
-                month: "short",
-                day: "numeric",
-              });
-              const shortTime = d.toLocaleTimeString("en-US", {
-                hour: "2-digit",
-                minute: "2-digit",
-                hour12: false,
-              });
-              stateTag = ` [zzz ${shortDate} ${shortTime}]`;
-            } else {
-              stateTag = " [zzz]";
-            }
-          }
-          const unreadTag =
-            item.unreadCount > 0 ? ` (${item.unreadCount} unread)` : "";
-          const dateLabel =
-            sortBy === "mention"
-              ? formatTimestamp(item.lastMentionDate ?? item.lastMessageDate)
-              : item.lastMsgFormatted;
-          const rightMeta = ` ${item.groupTitle} │ ${dateLabel}${unreadTag}${stateTag}`;
-          const maxTitleWidth = Math.max(12, cols - 2 - stringWidth(rightMeta));
-          const leftTitle = padOrTruncate(item.topicName, maxTitleWidth);
-          const paddedMeta = padOrTruncate(
-            rightMeta,
-            cols - 2 - stringWidth(leftTitle),
-          );
+          const { leftTitle, rightMeta } = formatTopicRow(item, cols);
 
           if (selected) {
             term.cyan.bold("> ");
             term.cyan.bold(leftTitle);
-            term.cyan(paddedMeta);
+            term.cyan(rightMeta);
           } else if (item.hideMode !== null) {
             term("  ");
-            term.dim(leftTitle + paddedMeta);
+            term.dim(leftTitle + rightMeta);
           } else {
             term("  ");
             term(leftTitle);
-            term.dim(paddedMeta);
+            term.dim(rightMeta);
           }
           term.styleReset();
         }
@@ -338,9 +361,9 @@ export function runVimTui({
       const middleText = padOrTruncate(` ${statusMsg}`, middleWidth);
 
       if (statusIsError) {
-        term.bgBlack.red(middleText);
+        term.red(middleText);
       } else {
-        term.bgBlack.white(middleText);
+        term(middleText);
       }
       term.styleReset();
       term.bgWhite.black.bold(posLabel);
