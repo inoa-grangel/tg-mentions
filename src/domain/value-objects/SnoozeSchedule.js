@@ -62,7 +62,10 @@ export function getSnoozePresets(nowMs = Date.now()) {
 
   if (dayOfWeek >= 1 && dayOfWeek <= 3) {
     const daysUntilThursday = 4 - dayOfWeek;
-    const laterThisWeek = atHour(addDays(now, daysUntilThursday), WORK_START_HOUR);
+    const laterThisWeek = atHour(
+      addDays(now, daysUntilThursday),
+      WORK_START_HOUR,
+    );
     rawPresets.push({
       key: "this-week",
       hideMode: "snooze",
@@ -84,7 +87,7 @@ export function getSnoozePresets(nowMs = Date.now()) {
     });
   }
 
-  const daysUntilNextMonday = ((8 - dayOfWeek) % 7) || 7;
+  const daysUntilNextMonday = (8 - dayOfWeek) % 7 || 7;
   const nextWeek = atHour(addDays(now, daysUntilNextMonday), WORK_START_HOUR);
   rawPresets.push({
     key: "next-week",
@@ -95,11 +98,23 @@ export function getSnoozePresets(nowMs = Date.now()) {
   });
 
   const currentDay = now.getDate();
-  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const daysInMonth = new Date(
+    now.getFullYear(),
+    now.getMonth() + 1,
+    0,
+  ).getDate();
 
   if (daysInMonth - currentDay >= 5) {
     const targetDay = Math.min(currentDay + 10, daysInMonth - 1);
-    const baseDate = new Date(now.getFullYear(), now.getMonth(), targetDay, WORK_START_HOUR, 0, 0, 0);
+    const baseDate = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      targetDay,
+      WORK_START_HOUR,
+      0,
+      0,
+      0,
+    );
     const laterThisMonth = skipWeekend(baseDate);
 
     rawPresets.push({
@@ -110,7 +125,15 @@ export function getSnoozePresets(nowMs = Date.now()) {
       until: laterThisMonth.getTime(),
     });
   } else {
-    const baseDate = new Date(now.getFullYear(), now.getMonth() + 1, 1, WORK_START_HOUR, 0, 0, 0);
+    const baseDate = new Date(
+      now.getFullYear(),
+      now.getMonth() + 1,
+      1,
+      WORK_START_HOUR,
+      0,
+      0,
+      0,
+    );
     const nextMonth = skipWeekend(baseDate);
 
     rawPresets.push({
@@ -121,15 +144,6 @@ export function getSnoozePresets(nowMs = Date.now()) {
       until: nextMonth.getTime(),
     });
   }
-
-  // Opção permanente no final da lista
-  rawPresets.push({
-    key: "forever",
-    hideMode: "forever",
-    aliases: ["inf", "perm", "permanent", "forever"],
-    label: "Forever (hide permanently)",
-    until: null,
-  });
 
   const withShortcuts = rawPresets.map((preset, index) => ({
     ...preset,
@@ -146,11 +160,10 @@ export function parseDateOrDurationInput(raw, now = Date.now()) {
   const presets = getSnoozePresets(now);
   const preset = presets.find(
     (item) =>
-      item.hideMode === "snooze" &&
-      (item.shortcut === lower ||
-        item.key === lower ||
-        item.aliases.includes(lower) ||
-        item.label.toLowerCase().startsWith(lower)),
+      item.shortcut === lower ||
+      item.key === lower ||
+      item.aliases.includes(lower) ||
+      item.label.toLowerCase().startsWith(lower),
   );
   if (preset) {
     return preset.until;

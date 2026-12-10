@@ -40,7 +40,7 @@ export function runVimTui({
     let snoozeCursor = 0;
     let activeSnoozePresets = [];
     let statusMsg =
-      "j/k: move • Enter: open • h/s: hide/snooze • m/M: msg/mention • r: reload";
+      "j/k: move • Enter: open • h: hide forever • s: snooze • m/M: msg/mention • r: reload";
     let statusIsError = false;
 
     const showTopicHideInfo = (item) => {
@@ -67,7 +67,7 @@ export function runVimTui({
       }
     };
 
-    const openHideMenu = () => {
+    const openSnoozeMenu = () => {
       activeSnoozePresets = getSnoozePresets();
       snoozeCursor = 0;
       mode = "SNOOZE_DATE";
@@ -147,7 +147,7 @@ export function runVimTui({
         const snoozeRows = [
           {
             type: "title",
-            text: padOrTruncate(`  Hide topic: ${target.topicName}`, cols),
+            text: padOrTruncate(`  Snooze topic: ${target.topicName}`, cols),
           },
           {
             type: "sub",
@@ -271,7 +271,7 @@ export function runVimTui({
       }
 
       term.moveTo(1, rows - 1).eraseLine();
-      const badgeText = mode === "SNOOZE_DATE" ? " HIDE " : ` ${mode} `;
+      const badgeText = mode === "SNOOZE_DATE" ? " SNOOZE " : ` ${mode} `;
       if (mode === "NORMAL") term.bgCyan.black.bold(badgeText);
       else if (mode === "SEARCH") term.bgMagenta.black.bold(badgeText);
       else term.bgYellow.black.bold(badgeText);
@@ -310,7 +310,7 @@ export function runVimTui({
         term.styleReset();
       } else {
         term.dim(
-          "y/Y: copy app/web link • h/s: hide/snooze • d: forever • m/M: msg/mention • S: sort • u: unhide • r: reload",
+          "y/Y: copy app/web link • h: hide forever • s: snooze • m/M: msg/mention • S: sort • u: unhide • r: reload",
         );
         term.styleReset();
       }
@@ -417,6 +417,14 @@ export function runVimTui({
           break;
         case "h":
         case "hide":
+        case "d":
+        case "archive":
+          if (!current) {
+            setStatus("No topic selected", true);
+          } else {
+            applyHide(current, "forever");
+          }
+          break;
         case "s":
         case "snooze":
           if (!current) {
@@ -424,21 +432,11 @@ export function runVimTui({
           } else if (!argStr) {
             openHideMenu();
             return;
-          } else if (
-            argStr === "forever" ||
-            argStr === "perm" ||
-            argStr === "permanent"
-          ) {
-            applyHide(current, "forever");
-          } else if (argStr === "msg" || argStr === "message") {
-            applyHide(current, "until_message");
-          } else if (argStr === "mention" || argStr === "@") {
-            applyHide(current, "until_mention");
           } else {
             const until = parseDateOrDurationInput(argStr);
             if (!until) {
               setStatus(
-                `Invalid option "${argStr}" (try tomorrow, nw, 18:30, 45m, or forever)`,
+                `Invalid option "${argStr}" (try tomorrow, nw, 18:30, or 45m)`,
                 true,
               );
             } else {
@@ -718,15 +716,15 @@ export function runVimTui({
         }
       } else if (name === "r") {
         await triggerReload();
-      } else if (name === "h" || name === "s") {
-        if (visible[cursor]) {
-          openHideMenu();
-        }
-      } else if (name === "d") {
+      } else if (name === "h") {
         const target = visible[cursor];
         if (target) {
           applyHide(target, "forever");
           render();
+        }
+      } else if (name === "s") {
+        if (visible[cursor]) {
+          openSnoozeMenu();
         }
       } else if (name === "m") {
         const target = visible[cursor];
