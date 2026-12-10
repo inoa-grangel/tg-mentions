@@ -89,3 +89,43 @@ export function sortTopics(items, field = "msg", dir = "desc") {
       (a.lastMessageDate - b.lastMessageDate) * sign,
   );
 }
+
+export const PRIORITY_BUCKETS = Object.freeze([
+  { id: "active", label: "ACTIVE" },
+  { id: "until_message", label: "FOLLOWING (UNTIL NEW MESSAGE)" },
+  { id: "snooze", label: "SNOOZED (SOONEST FIRST)" },
+  { id: "until_mention", label: "WAITING MENTION / REPLY" },
+  { id: "forever", label: "HIDDEN FOREVER" },
+]);
+
+export function groupTopicsByPriority(items, field = "msg", dir = "desc") {
+  const baseSorted = sortTopics(items, field, dir);
+
+  const buckets = {
+    active: [],
+    until_message: [],
+    snooze: [],
+    until_mention: [],
+    forever: [],
+  };
+
+  for (const item of baseSorted) {
+    const bucketKey = item.hideMode ?? "active";
+    if (buckets[bucketKey]) {
+      buckets[bucketKey].push(item);
+    } else {
+      buckets.active.push(item);
+    }
+  }
+
+  buckets.snooze.sort((a, b) => {
+    const aUntil = a.hideUntil ?? Number.POSITIVE_INFINITY;
+    const bUntil = b.hideUntil ?? Number.POSITIVE_INFINITY;
+    return aUntil - bUntil;
+  });
+
+  return PRIORITY_BUCKETS.map((bucket) => ({
+    ...bucket,
+    items: buckets[bucket.id],
+  })).filter((group) => group.items.length > 0);
+}
