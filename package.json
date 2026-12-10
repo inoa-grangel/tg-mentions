@@ -1,6 +1,6 @@
 {
   "name": "tg-mentions",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "CLI tool to list active Telegram forum topics where you have been mentioned, sorted by creation date with direct t.me links.",
   "keywords": [
     "telegram",
