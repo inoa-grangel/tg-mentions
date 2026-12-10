@@ -92,8 +92,8 @@ export function sortTopics(items, field = "msg", dir = "desc") {
 
 export const PRIORITY_BUCKETS = Object.freeze([
   { id: "active", label: "ACTIVE" },
-  { id: "until_message", label: "FOLLOWING (UNTIL NEW MESSAGE)" },
   { id: "snooze", label: "SNOOZED (SOONEST FIRST)" },
+  { id: "until_message", label: "FOLLOWING (UNTIL NEW MESSAGE)" },
   { id: "until_mention", label: "WAITING MENTION / REPLY" },
   { id: "forever", label: "HIDDEN FOREVER" },
 ]);
