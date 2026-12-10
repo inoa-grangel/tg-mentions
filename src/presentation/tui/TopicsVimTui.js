@@ -1,7 +1,7 @@
 import { sortTopics } from "#domain/entities/MentionedTopic.js";
 import {
-  HIDE_MENU_OPTIONS,
-  SNOOZE_PRESETS,
+  formatSnoozeRemaining,
+  getSnoozePresets,
   parseDateOrDurationInput,
 } from "#domain/value-objects/SnoozeSchedule.js";
 import {
@@ -37,11 +37,42 @@ export function runVimTui({
     let pendingG = false;
     let cursor = 0;
     let scrollOffset = 0;
-    let hideMenuCursor = 0;
     let snoozeCursor = 0;
+    let activeSnoozePresets = [];
     let statusMsg =
-      "j/k: move • Enter: open • h: hide options • r: reload • a: show hidden";
+      "j/k: move • Enter: open • h: hide forever • s: snooze • m/M: msg/mention • r: reload";
     let statusIsError = false;
+
+    const showTopicHideInfo = (item) => {
+      if (!item) {
+        setStatus("No topic selected", true);
+        return;
+      }
+
+      if (item.hideMode === null) {
+        setStatus(`Active: "${item.topicName}" (not hidden)`);
+      } else if (item.hideMode === "forever") {
+        setStatus(`Hidden forever: "${item.topicName}"`);
+      } else if (item.hideMode === "until_message") {
+        setStatus(`Hidden until next message: "${item.topicName}"`);
+      } else if (item.hideMode === "until_mention") {
+        setStatus(`Hidden until next mention/reply: "${item.topicName}"`);
+      } else if (item.hideMode === "snooze") {
+        const details = item.hideUntil
+          ? formatSnoozeRemaining(item.hideUntil)
+          : "unknown date";
+        setStatus(
+          `Snoozed until ${details} (or new message): "${item.topicName}"`,
+        );
+      }
+    };
+
+    const openSnoozeMenu = () => {
+      activeSnoozePresets = getSnoozePresets();
+      snoozeCursor = 0;
+      mode = "SNOOZE_DATE";
+      render();
+    };
 
     const getVisibleItems = () => {
       const q = searchQuery.trim().toLowerCase();
@@ -111,83 +142,31 @@ export function runVimTui({
       term.bgWhite.black.bold(padOrTruncate(headerText, cols));
       term.styleReset();
 
-      if (mode === "HIDE_MENU" && visible[cursor]) {
-        const target = visible[cursor];
-        const menuRows = [
-          {
-            type: "title",
-            text: padOrTruncate(`  Hide: ${target.topicName}`, cols),
-          },
-          {
-            type: "sub",
-            text: padOrTruncate(`  Group: ${target.groupTitle}`, cols),
-          },
-          { type: "blank", text: "" },
-          ...HIDE_MENU_OPTIONS.map((opt, i) => ({
-            type: "option",
-            active: i === hideMenuCursor,
-            text: `[${opt.key}] ${opt.label}`,
-          })),
-          { type: "blank", text: "" },
-          {
-            type: "sub",
-            text: padOrTruncate(
-              "  Shortcuts: d = forever • m = until msg • M = until mention/reply • s = snooze",
-              cols,
-            ),
-          },
-        ];
-
-        for (let r = 0; r < viewportHeight; r++) {
-          term.moveTo(1, 2 + r).eraseLine();
-          const row = menuRows[r];
-          if (!row) {
-            term.blue("~");
-          } else if (row.type === "title") {
-            term.yellow.bold(row.text);
-          } else if (row.type === "sub") {
-            term.dim(row.text);
-          } else if (row.type === "option") {
-            const caret = row.active ? "> " : "  ";
-            const body = padOrTruncate(row.text, cols - 2);
-            if (row.active) {
-              term.yellow.bold(caret);
-              term.bgYellow.black.bold(body);
-            } else {
-              term(caret);
-              term(body);
-            }
-          }
-          term.styleReset();
-        }
-      } else if (mode === "SNOOZE_DATE" && visible[cursor]) {
+      if (mode === "SNOOZE_DATE" && visible[cursor]) {
         const target = visible[cursor];
         const snoozeRows = [
           {
             type: "title",
-            text: padOrTruncate(
-              `  Hide until new message or date: ${target.topicName}`,
-              cols,
-            ),
+            text: padOrTruncate(`  Snooze topic: ${target.topicName}`, cols),
           },
           {
             type: "sub",
             text: padOrTruncate(
-              "  Wakes early if a new message arrives, or once the selected date/time passes",
+              "  Wakes early on new message, or once the selected date/time passes",
               cols,
             ),
           },
           { type: "blank", text: "" },
-          ...SNOOZE_PRESETS.map((p, i) => ({
+          ...activeSnoozePresets.map((p, i) => ({
             type: "preset",
             active: i === snoozeCursor,
-            text: `[${p.key.padEnd(3)}] ${p.label}`,
+            text: `[${p.shortcut}] ${p.label}`,
           })),
           { type: "blank", text: "" },
           {
             type: "sub",
             text: padOrTruncate(
-              "  Or type :snooze 2026-11-30 09:00 | :snooze 18:30 | :snooze 45m",
+              "  Press ':' for custom date/time (e.g. 18:30, 45m, 2026-12-25) • m = until msg • M = until mention",
               cols,
             ),
           },
@@ -238,11 +217,29 @@ export function runVimTui({
           const item = visible[idx];
           const selected = idx === cursor;
           let stateTag = "";
-          if (item.hideMode === "forever") stateTag = " [forever]";
-          else if (item.hideMode === "until_message") stateTag = " [until-msg]";
-          else if (item.hideMode === "until_mention") stateTag = " [until-@]";
-          else if (item.hideMode === "snooze") stateTag = " [zzz]";
-
+          if (item.hideMode === "forever") {
+            stateTag = " [forever]";
+          } else if (item.hideMode === "until_message") {
+            stateTag = " [until-msg]";
+          } else if (item.hideMode === "until_mention") {
+            stateTag = " [until-@]";
+          } else if (item.hideMode === "snooze") {
+            if (item.hideUntil) {
+              const d = new Date(item.hideUntil);
+              const shortDate = d.toLocaleDateString("en-US", {
+                month: "short",
+                day: "numeric",
+              });
+              const shortTime = d.toLocaleTimeString("en-US", {
+                hour: "2-digit",
+                minute: "2-digit",
+                hour12: false,
+              });
+              stateTag = ` [zzz ${shortDate} ${shortTime}]`;
+            } else {
+              stateTag = " [zzz]";
+            }
+          }
           const unreadTag =
             item.unreadCount > 0 ? ` (${item.unreadCount} unread)` : "";
           const dateLabel =
@@ -274,12 +271,7 @@ export function runVimTui({
       }
 
       term.moveTo(1, rows - 1).eraseLine();
-      const badgeText =
-        mode === "HIDE_MENU"
-          ? " HIDE "
-          : mode === "SNOOZE_DATE"
-            ? " SNOOZE "
-            : ` ${mode} `;
+      const badgeText = mode === "SNOOZE_DATE" ? " SNOOZE " : ` ${mode} `;
       if (mode === "NORMAL") term.bgCyan.black.bold(badgeText);
       else if (mode === "SEARCH") term.bgMagenta.black.bold(badgeText);
       else term.bgYellow.black.bold(badgeText);
@@ -311,19 +303,14 @@ export function runVimTui({
         term(`/${commandBuffer}`);
         term.moveTo(Math.min(cols, commandBuffer.length + 2), rows);
         term.hideCursor(false);
-      } else if (mode === "HIDE_MENU") {
-        term.dim(
-          "1-4 or ↑/↓: choose hide option • Enter: confirm • Esc: cancel",
-        );
-        term.styleReset();
       } else if (mode === "SNOOZE_DATE") {
         term.dim(
-          "↑/↓ or j/k: select date/duration • Enter: confirm • Esc: cancel",
+          `1-${activeSnoozePresets.length} or ↑/↓: choose • ':' custom date/duration • Enter: confirm • Esc: cancel`,
         );
         term.styleReset();
       } else {
         term.dim(
-          "y/Y: copy app/web link • h: hide menu • d: forever • m/M: msg/mention • s/S: snooze/sort • u: unhide • r: reload",
+          "y/Y: copy app/web link • h: hide forever • s: snooze • m/M: msg/mention • S: sort • u: unhide • r: reload",
         );
         term.styleReset();
       }
@@ -340,6 +327,7 @@ export function runVimTui({
 
     const applyHide = (target, hideMode, hideUntil = null) => {
       onHide(target, hideMode, hideUntil, onAuditError);
+      target.applyHide(hideMode, hideUntil);
 
       if (hideMode === "forever") {
         setStatus(`Hidden forever: "${target.topicName}"`);
@@ -429,32 +417,26 @@ export function runVimTui({
           break;
         case "h":
         case "hide":
+        case "d":
+        case "archive":
+          if (!current) {
+            setStatus("No topic selected", true);
+          } else {
+            applyHide(current, "forever");
+          }
+          break;
+        case "s":
+        case "snooze":
           if (!current) {
             setStatus("No topic selected", true);
           } else if (!argStr) {
-            hideMenuCursor = 0;
-            mode = "HIDE_MENU";
-            render();
+            openHideMenu();
             return;
-          } else if (argStr === "forever" || argStr === "1") {
-            applyHide(current, "forever");
-          } else if (
-            argStr === "msg" ||
-            argStr === "message" ||
-            argStr === "2"
-          ) {
-            applyHide(current, "until_message");
-          } else if (
-            argStr === "mention" ||
-            argStr === "@" ||
-            argStr === "4"
-          ) {
-            applyHide(current, "until_mention");
           } else {
             const until = parseDateOrDurationInput(argStr);
             if (!until) {
               setStatus(
-                `Invalid option "${argStr}" (use forever, msg, 1h, 18:30, or 2026-11-30)`,
+                `Invalid option "${argStr}" (try tomorrow, nw, 18:30, or 45m)`,
                 true,
               );
             } else {
@@ -485,27 +467,6 @@ export function runVimTui({
             applyHide(current, "until_mention");
           }
           break;
-        case "s":
-        case "snooze":
-          if (!current) {
-            setStatus("No topic selected", true);
-          } else if (!argStr) {
-            snoozeCursor = 0;
-            mode = "SNOOZE_DATE";
-            render();
-            return;
-          } else {
-            const until = parseDateOrDurationInput(argStr);
-            if (!until) {
-              setStatus(
-                `Invalid date/duration "${argStr}" (try 30m, 2h, 18:30, 2026-11-30 09:00)`,
-                true,
-              );
-            } else {
-              applyHide(current, "snooze", until);
-            }
-          }
-          break;
         case "u":
         case "unhide":
         case "unsnooze":
@@ -514,6 +475,7 @@ export function runVimTui({
             setStatus("Selected topic is not hidden", true);
           } else {
             onUnhide(current, onAuditError);
+            current.clearHide();
             setStatus(`Unhidden: ${current.topicName}`);
           }
           break;
@@ -539,7 +501,11 @@ export function runVimTui({
           const tokens = args.map((a) => a.toLowerCase());
           let nextBy = sortBy;
           let nextDir =
-            tokens.length === 0 ? (sortDir === "desc" ? "asc" : "desc") : sortDir;
+            tokens.length === 0
+              ? sortDir === "desc"
+                ? "asc"
+                : "desc"
+              : sortDir;
           let valid = true;
 
           for (const t of tokens) {
@@ -565,13 +531,18 @@ export function runVimTui({
         }
         case "help":
           setStatus(
-            ":hide [forever|msg|mention|1h] | :sort [msg|mention] [asc|desc] | :unhide | :all | :r | :q",
+            ":hide [forever|msg|mention|tomorrow|1h] | :sort [msg|mention] [asc|desc] | :unhide | :all | :r | :q",
           );
           break;
         case "y":
         case "copy":
         case "link":
           copyAndShowLink(current, argStr === "web");
+          break;
+        case "i":
+        case "info":
+        case "status":
+          showTopicHideInfo(current);
           break;
         default:
           if (/^\d+$/.test(cmd)) {
@@ -648,81 +619,41 @@ export function runVimTui({
         return;
       }
 
-      if (mode === "HIDE_MENU") {
-        const visible = getVisibleItems();
-        const target = visible[cursor];
-
-        const selectHideOption = (optionIndex) => {
-          const opt = HIDE_MENU_OPTIONS[optionIndex];
-          if (!opt || !target) {
-            mode = "NORMAL";
-            render();
-            return;
-          }
-
-          if (opt.type === "forever") {
-            applyHide(target, "forever");
-            mode = "NORMAL";
-            render();
-          } else if (opt.type === "until_message") {
-            applyHide(target, "until_message");
-            mode = "NORMAL";
-            render();
-          } else if (opt.type === "until_mention") {
-            applyHide(target, "until_mention");
-            mode = "NORMAL";
-            render();
-          } else if (opt.type === "snooze") {
-            snoozeCursor = 0;
-            mode = "SNOOZE_DATE";
-            render();
-          }
-        };
-
-        if (name === "UP" || name === "k") {
-          hideMenuCursor =
-            (hideMenuCursor - 1 + HIDE_MENU_OPTIONS.length) %
-            HIDE_MENU_OPTIONS.length;
-          render();
-        } else if (name === "DOWN" || name === "j") {
-          hideMenuCursor = (hideMenuCursor + 1) % HIDE_MENU_OPTIONS.length;
-          render();
-        } else if (name === "1" || name === "2" || name === "3" || name === "4") {
-          selectHideOption(Number(name) - 1);
-        } else if (name === "ENTER" || name === "KP_ENTER") {
-          selectHideOption(hideMenuCursor);
-        } else if (name === "ESCAPE" || name === "q") {
-          mode = "NORMAL";
-          setStatus("Cancelled");
-          render();
-        }
-        return;
-      }
-
       if (mode === "SNOOZE_DATE") {
-        if (name === "UP" || name === "k") {
-          snoozeCursor =
-            (snoozeCursor - 1 + SNOOZE_PRESETS.length) % SNOOZE_PRESETS.length;
-          render();
-        } else if (name === "DOWN" || name === "j") {
-          snoozeCursor = (snoozeCursor + 1) % SNOOZE_PRESETS.length;
-          render();
-        } else if (name === "ESCAPE" || name === "q") {
-          mode = "NORMAL";
-          setStatus("Cancelled");
-          render();
-        } else if (name === "ENTER" || name === "KP_ENTER") {
+        const selectHidePreset = (index) => {
+          const preset = activeSnoozePresets[index];
           const visible = getVisibleItems();
           const target = visible[cursor];
-          const preset = SNOOZE_PRESETS[snoozeCursor];
-          const until = preset.getUntil
-            ? preset.getUntil()
-            : Date.now() + preset.ms;
-          if (target) {
-            applyHide(target, "snooze", until);
+          if (preset && target) {
+            applyHide(target, preset.hideMode, preset.until);
           }
           mode = "NORMAL";
           render();
+        };
+
+        if (name === ":") {
+          mode = "COMMAND";
+          commandBuffer = "snooze ";
+          render();
+        } else if (name === "UP" || name === "k") {
+          snoozeCursor =
+            (snoozeCursor - 1 + activeSnoozePresets.length) %
+            activeSnoozePresets.length;
+          render();
+        } else if (name === "DOWN" || name === "j") {
+          snoozeCursor = (snoozeCursor + 1) % activeSnoozePresets.length;
+          render();
+        } else if (/^[1-9]$/.test(name)) {
+          const idx = Number(name) - 1;
+          if (idx < activeSnoozePresets.length) {
+            selectHidePreset(idx);
+          }
+        } else if (name === "ESCAPE" || name === "q") {
+          mode = "NORMAL";
+          setStatus("Cancelled");
+          render();
+        } else if (name === "ENTER" || name === "KP_ENTER") {
+          selectHidePreset(snoozeCursor);
         }
         return;
       }
@@ -786,16 +717,14 @@ export function runVimTui({
       } else if (name === "r") {
         await triggerReload();
       } else if (name === "h") {
-        if (visible[cursor]) {
-          hideMenuCursor = 0;
-          mode = "HIDE_MENU";
-          render();
-        }
-      } else if (name === "d") {
         const target = visible[cursor];
         if (target) {
           applyHide(target, "forever");
           render();
+        }
+      } else if (name === "s") {
+        if (visible[cursor]) {
+          openSnoozeMenu();
         }
       } else if (name === "m") {
         const target = visible[cursor];
@@ -807,12 +736,6 @@ export function runVimTui({
         const target = visible[cursor];
         if (target) {
           applyHide(target, "until_mention");
-          render();
-        }
-      } else if (name === "s") {
-        if (visible[cursor]) {
-          snoozeCursor = 0;
-          mode = "SNOOZE_DATE";
           render();
         }
       } else if (name === "S") {
@@ -830,6 +753,7 @@ export function runVimTui({
         const target = visible[cursor];
         if (target && target.hideMode !== null) {
           onUnhide(target, onAuditError);
+          target.clearHide();
           setStatus(`Unhidden: ${target.topicName}`);
           render();
         }
@@ -860,6 +784,9 @@ export function runVimTui({
         render();
       } else if (name === "Y") {
         copyAndShowLink(visible[cursor], true);
+        render();
+      } else if (name === "i") {
+        showTopicHideInfo(visible[cursor]);
         render();
       }
     };

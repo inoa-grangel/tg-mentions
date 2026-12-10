@@ -51,5 +51,5 @@ When submitting changes, please adhere to the following rules:
 
 1. Fork the repository and create a feature or bugfix branch from `master`.
 2. Keep changes focused and atomic; update documentation in `docs/` or `README.md` if CLI flags, keybindings, or configuration options change.
-3. Test your changes across TUI states (`NORMAL`, `SEARCH`, `COMMAND`, `HIDE_MENU`, `SNOOZE_DATE`) and verify `--purge` and `--select-chats` workflows.
+3. Test your changes across TUI states (`NORMAL`, `SEARCH`, `COMMAND`, `SNOOZE_DATE`) and verify `--purge` and `--select-chats` workflows.
 4. Open a Pull Request describing the problem, your architectural approach, and any security considerations.
