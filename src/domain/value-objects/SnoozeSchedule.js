@@ -1,45 +1,159 @@
-export const HIDE_MENU_OPTIONS = Object.freeze([
-  { type: "forever", key: "1", label: "Hide forever" },
-  {
-    type: "until_message",
-    key: "2",
-    label: "Hide until it gets a new message",
-  },
-  {
-    type: "snooze",
-    key: "3",
-    label: "Hide until new message or after a date...",
-  },
-  {
-    type: "until_mention",
-    key: "4",
-    label: "Hide until new mention or reply",
-  },
-]);
+const WORK_START_HOUR = 9;
+const EVENING_HOUR = 17;
 
-export function getNextMorning(hour, now = new Date()) {
-  const target = new Date(now.getTime());
-  target.setDate(target.getDate() + 1);
-  target.setHours(hour, 0, 0, 0);
-  return target.getTime();
+function atHour(baseDate, hour, minute = 0) {
+  const d = new Date(baseDate.getTime());
+  d.setHours(hour, minute, 0, 0);
+  return d;
 }
 
-export const SNOOZE_PRESETS = Object.freeze([
-  { key: "30m", label: "30 minutes", ms: 30 * 60 * 1000 },
-  { key: "1h", label: "1 hour", ms: 60 * 60 * 1000 },
-  { key: "3h", label: "3 hours", ms: 3 * 60 * 60 * 1000 },
-  { key: "1d", label: "Tomorrow (9:00 AM)", getUntil: () => getNextMorning(9) },
-  { key: "3d", label: "3 days", ms: 3 * 24 * 60 * 60 * 1000 },
-  { key: "1w", label: "1 week", ms: 7 * 24 * 60 * 60 * 1000 },
-]);
+function addDays(baseDate, days) {
+  const d = new Date(baseDate.getTime());
+  d.setDate(d.getDate() + days);
+  return d;
+}
+
+function skipWeekend(date) {
+  const day = date.getDay();
+  if (day === 6) return addDays(date, 2);
+  if (day === 0) return addDays(date, 1);
+  return date;
+}
+
+function formatDayLabel(date) {
+  return date.toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function formatTimeLabel(date) {
+  return date.toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+export function getSnoozePresets(nowMs = Date.now()) {
+  const now = new Date(nowMs);
+  const dayOfWeek = now.getDay();
+  const rawPresets = [];
+
+  const laterToday = atHour(now, EVENING_HOUR);
+  if (laterToday.getTime() - nowMs >= 60 * 60 * 1000) {
+    rawPresets.push({
+      key: "today",
+      hideMode: "snooze",
+      aliases: ["lt", "later", "later today"],
+      label: `Later today (${formatTimeLabel(laterToday)})`,
+      until: laterToday.getTime(),
+    });
+  }
+
+  const tomorrow = atHour(addDays(now, 1), WORK_START_HOUR);
+  rawPresets.push({
+    key: "tomorrow",
+    hideMode: "snooze",
+    aliases: ["tm", "tom", "tomorrow"],
+    label: `Tomorrow (${formatDayLabel(tomorrow)}, ${formatTimeLabel(tomorrow)})`,
+    until: tomorrow.getTime(),
+  });
+
+  if (dayOfWeek >= 1 && dayOfWeek <= 3) {
+    const daysUntilThursday = 4 - dayOfWeek;
+    const laterThisWeek = atHour(addDays(now, daysUntilThursday), WORK_START_HOUR);
+    rawPresets.push({
+      key: "this-week",
+      hideMode: "snooze",
+      aliases: ["tw", "later this week"],
+      label: `Later this week (${formatDayLabel(laterThisWeek)})`,
+      until: laterThisWeek.getTime(),
+    });
+  }
+
+  if (dayOfWeek >= 1 && dayOfWeek <= 5) {
+    const daysUntilSaturday = 6 - dayOfWeek;
+    const weekend = atHour(addDays(now, daysUntilSaturday), 10);
+    rawPresets.push({
+      key: "weekend",
+      hideMode: "snooze",
+      aliases: ["we", "wknd", "this weekend"],
+      label: `This weekend (${formatDayLabel(weekend)})`,
+      until: weekend.getTime(),
+    });
+  }
+
+  const daysUntilNextMonday = ((8 - dayOfWeek) % 7) || 7;
+  const nextWeek = atHour(addDays(now, daysUntilNextMonday), WORK_START_HOUR);
+  rawPresets.push({
+    key: "next-week",
+    hideMode: "snooze",
+    aliases: ["nw", "next week"],
+    label: `Next week (${formatDayLabel(nextWeek)})`,
+    until: nextWeek.getTime(),
+  });
+
+  const currentDay = now.getDate();
+  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+
+  if (daysInMonth - currentDay >= 5) {
+    const targetDay = Math.min(currentDay + 10, daysInMonth - 1);
+    const baseDate = new Date(now.getFullYear(), now.getMonth(), targetDay, WORK_START_HOUR, 0, 0, 0);
+    const laterThisMonth = skipWeekend(baseDate);
+
+    rawPresets.push({
+      key: "this-month",
+      hideMode: "snooze",
+      aliases: ["tmth", "later this month"],
+      label: `Later this month (${formatDayLabel(laterThisMonth)})`,
+      until: laterThisMonth.getTime(),
+    });
+  } else {
+    const baseDate = new Date(now.getFullYear(), now.getMonth() + 1, 1, WORK_START_HOUR, 0, 0, 0);
+    const nextMonth = skipWeekend(baseDate);
+
+    rawPresets.push({
+      key: "next-month",
+      hideMode: "snooze",
+      aliases: ["nm", "next month"],
+      label: `Next month (${formatDayLabel(nextMonth)})`,
+      until: nextMonth.getTime(),
+    });
+  }
+
+  // Opção permanente no final da lista
+  rawPresets.push({
+    key: "forever",
+    hideMode: "forever",
+    aliases: ["inf", "perm", "permanent", "forever"],
+    label: "Forever (hide permanently)",
+    until: null,
+  });
+
+  const withShortcuts = rawPresets.map((preset, index) => ({
+    ...preset,
+    shortcut: String(index + 1),
+  }));
+
+  return Object.freeze(withShortcuts);
+}
 
 export function parseDateOrDurationInput(raw, now = Date.now()) {
   const value = raw.trim();
   const lower = value.toLowerCase();
 
-  const preset = SNOOZE_PRESETS.find((item) => item.key === lower);
+  const presets = getSnoozePresets(now);
+  const preset = presets.find(
+    (item) =>
+      item.hideMode === "snooze" &&
+      (item.shortcut === lower ||
+        item.key === lower ||
+        item.aliases.includes(lower) ||
+        item.label.toLowerCase().startsWith(lower)),
+  );
   if (preset) {
-    return preset.getUntil ? preset.getUntil() : now + preset.ms;
+    return preset.until;
   }
 
   const relMatch = lower.match(/^(\d+)\s*(m|min|h|hr|d|w)$/);
@@ -87,4 +201,34 @@ export function parseDateOrDurationInput(raw, now = Date.now()) {
   }
 
   return null;
+}
+
+export function formatSnoozeRemaining(untilMs, nowMs = Date.now()) {
+  if (!untilMs) return "";
+
+  const diffMs = untilMs - nowMs;
+  const target = new Date(untilMs);
+  const dateStr = target.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+
+  if (diffMs <= 0) {
+    return `${dateStr} (expired)`;
+  }
+
+  const totalMins = Math.floor(diffMs / 60000);
+  const days = Math.floor(totalMins / (60 * 24));
+  const hours = Math.floor((totalMins % (60 * 24)) / 60);
+  const mins = totalMins % 60;
+
+  let relative = "";
+  if (days > 0) relative = `${days}d ${hours}h`;
+  else if (hours > 0) relative = `${hours}h ${mins}m`;
+  else relative = `${mins}m`;
+
+  return `${dateStr} • in ${relative}`;
 }
