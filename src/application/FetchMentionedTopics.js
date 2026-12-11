@@ -78,6 +78,7 @@ export class FetchMentionedTopics {
           lastMentionDate: item.lastMentionDate,
           lastMsgFormatted: formatTimestamp(item.lastMessageDate),
           unreadCount: item.unreadCount,
+          hasMention: item.hasMention ?? true,
           hideMode: activeHide?.mode ?? null,
           hideUntil: activeHide?.hideUntil ?? null,
           link: appLink.toString(),

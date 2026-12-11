@@ -9,6 +9,7 @@ export class MentionedTopic {
     lastMentionDate = lastMessageDate,
     lastMsgFormatted,
     unreadCount,
+    hasMention = true,
     hideMode = null,
     hideUntil = null,
     link,
@@ -23,6 +24,7 @@ export class MentionedTopic {
     this.lastMentionDate = lastMentionDate;
     this.lastMsgFormatted = lastMsgFormatted;
     this.unreadCount = unreadCount;
+    this.hasMention = hasMention;
     this.hideMode = hideMode;
     this.hideUntil = hideUntil;
     this.link = link;

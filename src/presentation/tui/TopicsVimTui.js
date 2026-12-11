@@ -15,6 +15,12 @@ import {
 } from "./TerminalHelpers.js";
 import { sanitizeText } from "./TextSanitizer.js";
 
+const BUFFERS = [
+  { id: "mentions", name: "1:mentions.txt", title: "Mentions" },
+  { id: "all", name: "2:all.txt", title: "All (Grouped)" },
+  { id: "unread", name: "3:unread.txt", title: "Unread (No @)" },
+];
+
 export function runVimTui({
   initialItems,
   initialShowAll,
@@ -30,7 +36,8 @@ export function runVimTui({
 
   return new Promise((resolve) => {
     let allItems = [...initialItems];
-    let showHidden = initialShowAll;
+    let activeBufferIdx = initialShowAll ? 1 : 0;
+    let previousBufferIdx = activeBufferIdx;
     let isReloading = false;
     let sortBy = "msg";
     let sortDir = "desc";
@@ -38,13 +45,34 @@ export function runVimTui({
     let commandBuffer = "";
     let searchQuery = "";
     let pendingG = false;
+    let pendingCount = "";
+    let pendingBracket = null;
     let cursor = 0;
     let scrollOffset = 0;
     let snoozeCursor = 0;
     let activeSnoozePresets = [];
     let statusMsg =
-      "j/k: move • Enter: open • h: hide forever • s: snooze • m/M: msg/mention • r: reload";
+      "j/k: move • Enter: open • gt/gT: switch view • h: hide • s: snooze • r: reload";
     let statusIsError = false;
+
+    const currentBuffer = () => BUFFERS[activeBufferIdx];
+
+    const setStatus = (msg, isError = false) => {
+      statusMsg = sanitizeText(msg);
+      statusIsError = isError;
+    };
+
+    const switchBuffer = (nextIdx) => {
+      const normalized =
+        ((nextIdx % BUFFERS.length) + BUFFERS.length) % BUFFERS.length;
+      if (normalized === activeBufferIdx) return;
+      previousBufferIdx = activeBufferIdx;
+      activeBufferIdx = normalized;
+      cursor = 0;
+      scrollOffset = 0;
+      const buf = currentBuffer();
+      setStatus(`"${buf.name}" (${buf.title})`);
+    };
 
     const showTopicHideInfo = (item) => {
       if (!item) {
@@ -79,8 +107,19 @@ export function runVimTui({
 
     const getVisibleData = () => {
       const q = searchQuery.trim().toLowerCase();
+      const bufId = currentBuffer().id;
+
       const filtered = allItems.filter((item) => {
-        if (!showHidden && item.hideMode !== null) return false;
+        if (bufId === "mentions") {
+          if (!item.hasMention || item.hideMode !== null) return false;
+        } else if (bufId === "all") {
+          if (!item.hasMention) return false;
+        } else if (bufId === "unread") {
+          if (item.hasMention || item.unreadCount <= 0 || item.hideMode !== null) {
+            return false;
+          }
+        }
+
         if (!q) return true;
         return (
           item.topicName.toLowerCase().includes(q) ||
@@ -88,9 +127,10 @@ export function runVimTui({
         );
       });
 
-      // Modo padrão (sem 'a'): lista plana normal
-      if (!showHidden) {
-        const sorted = sortTopics(filtered, sortBy, sortDir);
+      // Buffers planos ("mentions" e "unread")
+      if (bufId !== "all") {
+        const effectiveSortBy = bufId === "unread" ? "msg" : sortBy;
+        const sorted = sortTopics(filtered, effectiveSortBy, sortDir);
         return {
           visible: sorted,
           rows: sorted.map((item, idx) => ({
@@ -101,7 +141,7 @@ export function runVimTui({
         };
       }
 
-      // Modo 'a' (+hidden): agrupado por prioridade com cabeçalhos
+      // Buffer "all": agrupado por prioridade com cabeçalhos
       const groups = groupTopicsByPriority(filtered, sortBy, sortDir);
       const visible = [];
       const rows = [];
@@ -123,11 +163,6 @@ export function runVimTui({
       }
 
       return { visible, rows };
-    };
-
-    const setStatus = (msg, isError = false) => {
-      statusMsg = sanitizeText(msg);
-      statusIsError = isError;
     };
 
     const onAuditError = (err) => {
@@ -183,8 +218,9 @@ export function runVimTui({
       const unreadTag = item.unreadCount > 0 ? `(${item.unreadCount})` : "";
       const statusBadge = [unreadTag, stateTag].filter(Boolean).join(" ");
 
+      const effectiveSortBy = currentBuffer().id === "unread" ? "msg" : sortBy;
       const dateLabel =
-        sortBy === "mention"
+        effectiveSortBy === "mention"
           ? formatTimestamp(item.lastMentionDate ?? item.lastMessageDate)
           : item.lastMsgFormatted;
       const dateCol = padOrTruncate(dateLabel, 16);
@@ -192,7 +228,8 @@ export function runVimTui({
       const groupColWidth = Math.max(14, Math.min(24, Math.floor(cols * 0.22)));
       const groupCol = padOrTruncate(item.groupTitle, groupColWidth);
 
-      const hasStatusCol = showHidden || statusBadge.length > 0;
+      const hasStatusCol =
+        currentBuffer().id === "all" || statusBadge.length > 0;
       const statusColWidth = hasStatusCol ? 18 : 0;
       const statusCol = hasStatusCol
         ? padOrTruncate(statusBadge.padStart(statusColWidth), statusColWidth)
@@ -235,11 +272,16 @@ export function runVimTui({
       term.hideCursor(true);
       term.moveTo(1, 1);
 
+      const bufferTabs = BUFFERS.map((b, idx) =>
+        idx === activeBufferIdx ? `[${b.name}]` : ` ${b.name} `,
+      ).join("");
+
       const filterBadge = searchQuery ? ` [/${searchQuery}]` : "";
-      const hiddenBadge = showHidden ? " [+hidden]" : "";
       const reloadBadge = isReloading ? " [reloading...]" : "";
-      const sortBadge = ` [${sortBy} ${sortDir === "asc" ? "↑" : "↓"}]`;
-      const headerText = ` tg-mentions (${visible.length}/${allItems.length})${sortBadge}${filterBadge}${hiddenBadge}${reloadBadge}`;
+      const effectiveSortBy = currentBuffer().id === "unread" ? "msg" : sortBy;
+      const sortBadge = ` [${effectiveSortBy} ${sortDir === "asc" ? "↑" : "↓"}]`;
+      const headerText = ` ${bufferTabs} (${visible.length}/${allItems.length})${sortBadge}${filterBadge}${reloadBadge}`;
+
       term.moveTo(1, 1);
       term.bgWhite.black.bold(padOrTruncate(headerText, cols));
       term.bgWhite.eraseLineAfter();
@@ -306,7 +348,7 @@ export function runVimTui({
             if (visible.length === 0 && r === 0) {
               term.dim(
                 padOrTruncate(
-                  "  No topics match current view. Press 'a' to show hidden, 'r' to reload, or Esc to clear filter.",
+                  "  No topics in this buffer. Press 'gt' to switch view, 'r' to reload, or Esc to clear filter.",
                   cols,
                 ),
               );
@@ -385,7 +427,7 @@ export function runVimTui({
         term.styleReset();
       } else {
         term.dim(
-          "y/Y: copy app/web link • h: hide forever • s: snooze • m/M: msg/mention • S: sort • u: unhide • r: reload",
+          "gt/gT: switch view • :ls/:b • y/Y: copy link • h: hide • s: snooze • m/M: msg/mention • S: sort • r: reload",
         );
         term.styleReset();
       }
@@ -443,11 +485,18 @@ export function runVimTui({
         }
         scrollOffset = 0;
 
-        const activeCount = allItems.filter((i) => i.hideMode === null).length;
+        const activeMentions = allItems.filter(
+          (i) => i.hasMention && i.hideMode === null,
+        ).length;
+        const unreadNoMention = allItems.filter(
+          (i) => !i.hasMention && i.unreadCount > 0 && i.hideMode === null,
+        ).length;
         const timeStr = formatTimestamp(Math.floor(Date.now() / 1000)).split(
           " ",
         )[1];
-        setStatus(`Reloaded at ${timeStr} (${activeCount} active)`);
+        setStatus(
+          `Reloaded at ${timeStr} (${activeMentions} mentions, ${unreadNoMention} unread)`,
+        );
       } catch (err) {
         setStatus(`Reload failed: ${err?.message || err}`, true);
       } finally {
@@ -505,7 +554,7 @@ export function runVimTui({
           if (!current) {
             setStatus("No topic selected", true);
           } else if (!argStr) {
-            openHideMenu();
+            openSnoozeMenu();
             return;
           } else {
             const until = parseDateOrDurationInput(argStr);
@@ -517,14 +566,6 @@ export function runVimTui({
             } else {
               applyHide(current, "snooze", until);
             }
-          }
-          break;
-        case "d":
-        case "archive":
-          if (!current) {
-            setStatus("No topic selected", true);
-          } else {
-            applyHide(current, "forever");
           }
           break;
         case "m":
@@ -556,11 +597,66 @@ export function runVimTui({
           break;
         case "a":
         case "all":
-          showHidden = !showHidden;
-          setStatus(
-            showHidden ? "Showing hidden topics" : "Hiding hidden topics",
-          );
+          switchBuffer(activeBufferIdx === 1 ? 0 : 1);
           break;
+        case "bn":
+        case "bnext":
+          switchBuffer(activeBufferIdx + 1);
+          break;
+        case "bp":
+        case "bprev":
+        case "bprevious":
+          switchBuffer(activeBufferIdx - 1);
+          break;
+        case "bf":
+        case "bfirst":
+          switchBuffer(0);
+          break;
+        case "bl":
+        case "blast":
+          switchBuffer(BUFFERS.length - 1);
+          break;
+        case "b":
+        case "buffer": {
+          if (!argStr) {
+            setStatus(`Current buffer: ${currentBuffer().name}`);
+          } else if (argStr === "#") {
+            switchBuffer(previousBufferIdx);
+          } else if (/^\d+$/.test(argStr)) {
+            const idx = Number(argStr) - 1;
+            if (idx >= 0 && idx < BUFFERS.length) {
+              switchBuffer(idx);
+            } else {
+              setStatus(`E86: Buffer ${argStr} does not exist`, true);
+            }
+          } else {
+            const needle = argStr.toLowerCase();
+            const foundIdx = BUFFERS.findIndex(
+              (b) =>
+                b.id.includes(needle) || b.name.toLowerCase().includes(needle),
+            );
+            if (foundIdx !== -1) {
+              switchBuffer(foundIdx);
+            } else {
+              setStatus(`E94: No matching buffer for ${argStr}`, true);
+            }
+          }
+          break;
+        }
+        case "ls":
+        case "buffers": {
+          const list = BUFFERS.map((b, idx) => {
+            const flag =
+              idx === activeBufferIdx
+                ? "%a"
+                : idx === previousBufferIdx
+                  ? "#"
+                  : " ";
+            return `${idx + 1} ${flag} "${b.name}"`;
+          }).join("  |  ");
+          setStatus(list);
+          break;
+        }
         case "chats":
         case "groups":
         case "allowlist":
@@ -606,7 +702,7 @@ export function runVimTui({
         }
         case "help":
           setStatus(
-            ":hide [forever|msg|mention|tomorrow|1h] | :sort [msg|mention] [asc|desc] | :unhide | :all | :r | :q",
+            ":b [1|2|3|mentions|all|unread] | :bn/:bp | :ls | :hide | :sort [msg|mention] [asc|desc] | :r | :q",
           );
           break;
         case "y":
@@ -733,19 +829,72 @@ export function runVimTui({
         return;
       }
 
-      const visible = getVisibleData().visible;
+      // Prefixo numérico para {n}gt (ex: 1gt, 2gt, 3gt)
+      if (/^[1-9]$/.test(name) && !pendingG && !pendingBracket) {
+        pendingCount += name;
+        return;
+      }
 
+      // Sequências com 'g': gg, gt, gT, {n}gt
       if (name === "g") {
         if (pendingG) {
           cursor = 0;
           pendingG = false;
+          pendingCount = "";
           render();
         } else {
           pendingG = true;
         }
         return;
       }
-      pendingG = false;
+
+      if (pendingG) {
+        pendingG = false;
+        const count = pendingCount ? Number(pendingCount) : null;
+        pendingCount = "";
+
+        if (name === "t") {
+          if (count !== null && count >= 1 && count <= BUFFERS.length) {
+            switchBuffer(count - 1);
+          } else {
+            switchBuffer(activeBufferIdx + 1);
+          }
+          render();
+          return;
+        }
+        if (name === "T") {
+          switchBuffer(activeBufferIdx - 1);
+          render();
+          return;
+        }
+      }
+
+      // Sequências ]b e [b (vim-unimpaired)
+      if (name === "]" || name === "[") {
+        pendingBracket = name;
+        pendingCount = "";
+        return;
+      }
+      if (pendingBracket) {
+        const bracket = pendingBracket;
+        pendingBracket = null;
+        if (name === "b") {
+          switchBuffer(activeBufferIdx + (bracket === "]" ? 1 : -1));
+          render();
+          return;
+        }
+      }
+
+      pendingCount = "";
+
+      // Ctrl+6 / Ctrl+^ (alternar para o último buffer)
+      if (name === "CTRL_6" || name === "CTRL_CARET") {
+        switchBuffer(previousBufferIdx);
+        render();
+        return;
+      }
+
+      const visible = getVisibleData().visible;
 
       if (name === "G") {
         cursor = Math.max(0, visible.length - 1);
@@ -833,10 +982,7 @@ export function runVimTui({
           render();
         }
       } else if (name === "a") {
-        showHidden = !showHidden;
-        setStatus(
-          showHidden ? "Showing hidden topics" : "Hiding hidden topics",
-        );
+        switchBuffer(activeBufferIdx === 1 ? 0 : 1);
         render();
       } else if (name === ":") {
         mode = "COMMAND";
