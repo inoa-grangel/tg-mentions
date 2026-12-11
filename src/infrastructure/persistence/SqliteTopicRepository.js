@@ -33,6 +33,12 @@ export class SqliteTopicRepository extends TopicRepository {
         last_message_date_at_hide INTEGER NOT NULL,
         created_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS topics_cache (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        allowlist_hash TEXT NOT NULL,
+        encrypted_payload TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
     `);
 
     enforcePrivateFile(`${dbPath}-wal`);
@@ -74,6 +80,21 @@ export class SqliteTopicRepository extends TopicRepository {
       DELETE FROM hidden_topics
       WHERE (hide_mode = 'snooze' AND hide_until IS NOT NULL AND hide_until <= ?)
          OR (hide_mode = 'forever' AND created_at <= ?)
+    `);
+
+    this.getCacheStmt = this.db.prepare(`
+      SELECT allowlist_hash, encrypted_payload, updated_at
+      FROM topics_cache
+      WHERE id = 1
+    `);
+
+    this.upsertCacheStmt = this.db.prepare(`
+      INSERT INTO topics_cache (id, allowlist_hash, encrypted_payload, updated_at)
+      VALUES (1, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        allowlist_hash = excluded.allowlist_hash,
+        encrypted_payload = excluded.encrypted_payload,
+        updated_at = excluded.updated_at
     `);
 
     this.purgeExpired();
@@ -132,6 +153,33 @@ export class SqliteTopicRepository extends TopicRepository {
 
   unhide(topicKey) {
     this.deleteStmt.run(topicKey);
+  }
+
+  getCachedTopics(allowlistHash) {
+    const row = this.getCacheStmt.get();
+    if (!row || row.allowlist_hash !== allowlistHash) return null;
+
+    try {
+      const items = JSON.parse(
+        this.cryptoService.decryptField(row.encrypted_payload),
+      );
+      if (!Array.isArray(items)) return null;
+      return {
+        items,
+        updatedAt: row.updated_at,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  setCachedTopics(allowlistHash, rawTopics) {
+    const payload = JSON.stringify(rawTopics);
+    this.upsertCacheStmt.run(
+      allowlistHash,
+      this.cryptoService.encryptField(payload),
+      Date.now(),
+    );
   }
 
   close() {
