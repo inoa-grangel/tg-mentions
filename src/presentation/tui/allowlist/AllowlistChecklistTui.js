@@ -1,4 +1,4 @@
-import { padOrTruncate, term } from "./TerminalHelpers.js";
+import { padOrTruncate, term } from "../shared/TerminalHelpers.js";
 
 export function runAllowlistChecklistTui(forums, existingAllowedIds) {
   if (!process.stdin.isTTY) {

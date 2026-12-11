@@ -4,8 +4,8 @@ import {
 } from "#domain/entities/MentionedTopic.js";
 import { DeepLink } from "#domain/value-objects/DeepLink.js";
 import { TopicKey } from "#domain/value-objects/TopicKey.js";
-import { formatTimestamp } from "#presentation/tui/TerminalHelpers.js";
-import { sanitizeText } from "#presentation/tui/TextSanitizer.js";
+import { formatTimestamp } from "#presentation/formatters/TimestampFormatter.js";
+import { sanitizeText } from "#domain/policies/TextSanitizer.js";
 
 const DEFAULT_CACHE_MAX_AGE_MS = 15 * 60 * 1000; // 15 minutos
 

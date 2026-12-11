@@ -1,5 +1,6 @@
 import { TelegramGateway } from "#domain/ports/TelegramGateway.js";
-import { sanitizeText } from "#presentation/tui/TextSanitizer.js";
+import { sanitizeText } from "#domain/policies/TextSanitizer.js";
+
 
 function getMessageTopicId(msg) {
   if (msg.topic_id?._ === "messageTopicForum") {

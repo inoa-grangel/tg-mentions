@@ -1,5 +1,6 @@
 import { DeepLink } from "#domain/value-objects/DeepLink.js";
-import { sanitizeText } from "#presentation/tui/TextSanitizer.js";
+import { sanitizeText } from "#domain/policies/TextSanitizer.js";
+
 import { execFileSync, spawn } from "node:child_process";
 import { resolveSystemToolPath } from "./SystemTools.js";
 
