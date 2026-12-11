@@ -9,7 +9,7 @@ tg-mentions [flags]
 
 ### Flags
 
-- **`--select-chats`** _(aliases: `--configure-chats`, `--list-chats`)_
+- **`--allowlist`** _(aliases: `-s`, `--select-chats`, `--configure-chats`, `--list-chats`)_
   Fetches all forum supergroups on your Telegram account and opens an interactive checklist TUI to configure `TG_ALLOWED_CHAT_IDS`. Blocked when an administrator `policy.json` enforces `allowedChatIds`.
 - **`--all`**
   Starts the main TUI on the `2:all.txt` buffer with hidden (`[forever]`, `[until-msg]`, `[until-@]`) and snoozed (`[zzz MMM DD HH:mm]`) topics displayed alongside active topics.
@@ -120,7 +120,7 @@ Press `:` in `NORMAL` mode to enter commands:
 
 ---
 
-## Allowlist Checklist TUI (`--select-chats`)
+## Allowlist Checklist TUI (`--allowlist`)
 
 | Key                     | Action                                                            |
 | ----------------------- | ----------------------------------------------------------------- |

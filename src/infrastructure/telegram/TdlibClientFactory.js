@@ -1,5 +1,6 @@
-import { term } from "#presentation/tui/TerminalHelpers.js";
-import { sanitizeText } from "#presentation/tui/TextSanitizer.js";
+import { term } from "#presentation/tui/shared/TerminalHelpers.js";
+import { sanitizeText } from "#domain/policies/TextSanitizer.js";
+
 import tdl from "tdl";
 import { resolveVerifiedTdjson } from "./TdlibBinaryVerifier.js";
 

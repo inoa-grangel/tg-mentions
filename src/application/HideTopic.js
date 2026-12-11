@@ -1,4 +1,4 @@
-import { sanitizeText } from "#presentation/tui/TextSanitizer.js";
+import { sanitizeText } from "#domain/policies/TextSanitizer.js";
 
 export class HideTopic {
   constructor({ topicRepository, auditLogger }) {

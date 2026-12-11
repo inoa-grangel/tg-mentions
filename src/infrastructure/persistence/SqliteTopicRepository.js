@@ -1,5 +1,6 @@
 import { TopicRepository } from "#domain/ports/TopicRepository.js";
-import { sanitizeText } from "#presentation/tui/TextSanitizer.js";
+import { sanitizeText } from "#domain/policies/TextSanitizer.js";
+
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {

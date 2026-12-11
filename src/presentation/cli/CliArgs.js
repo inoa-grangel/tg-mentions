@@ -1,4 +1,4 @@
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -14,7 +14,14 @@ export function parseCliArgs(argv = process.argv) {
     .option("-a, --all", "Show all mentioned topics including hidden ones", false)
     .option("-o, --open", "Automatically open the first active mentioned topic", false)
     .option("-w, --web", "Force opening links in Telegram Web instead of Desktop", false)
-    .option("-s, --select-chats", "Launch interactive selector to configure allowed chat IDs", false)
+    .option(
+      "--allowlist",
+      "Launch interactive selector to configure allowed chat IDs",
+      false,
+    )
+    .addOption(new Option("-s, --select-chats").hideHelp())
+    .addOption(new Option("--configure-chats").hideHelp())
+    .addOption(new Option("--list-chats").hideHelp())
     .option("--purge", "Purge all local TDLib session data, caches, logs, and credentials", false);
 
   program.parse(argv);
@@ -24,7 +31,7 @@ export function parseCliArgs(argv = process.argv) {
     all: Boolean(opts.all),
     open: Boolean(opts.open),
     web: Boolean(opts.web),
-    selectChats: Boolean(opts.selectChats),
+    allowlist: Boolean(opts.allowlist || opts.allowlist || opts.configureChats || opts.listChats),
     purge: Boolean(opts.purge),
   };
 }

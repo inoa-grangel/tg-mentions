@@ -1,16 +1,22 @@
-# Security & Architecture Overview
-
 ## Layered Hexagonal Architecture
 
 ```text
 ┌─────────────────────────────────────────────────────────────────┐
+│                    Bootstrap / Composition Root                 │
+│           AppContainer.js  •  CredentialProvisioner.js          │
+└───────────────────────────────┬─────────────────────────────────┘
+                                │
+┌───────────────────────────────▼─────────────────────────────────┐
 │                        Presentation Layer                       │
-│   CliArgs.js  •  TopicsVimTui.js  •  AllowlistChecklistTui.js   │
+│   cli/ (CliArgs, CliRunner)  •  state/ (TopicListState)         │
+│   formatters/ (TimestampFormatter)                              │
+│   tui/ (topics/TopicsVimTui, allowlist/AllowlistChecklistTui)   │
 └───────────────────────────────┬─────────────────────────────────┘
                                 │
 ┌───────────────────────────────▼─────────────────────────────────┐
 │                        Application Layer                        │
-│  FetchMentionedTopics • ConfigureAllowlist • Hide/Unhide/Purge  │
+│  TopicFeedService • FetchMentionedTopics • ConfigureAllowlist   │
+│  HideTopic • UnhideTopic • PurgeLocalData                       │
 └───────────────┬───────────────────────────────┬─────────────────┘
                 │                               │
 ┌───────────────▼───────────────┐ ┌─────────────▼─────────────────┐
@@ -18,7 +24,7 @@
 │  MentionedTopic • DeepLink    │ │  TdlibTelegramGateway         │
 │  CorporatePolicy • TopicKey   │ │  SqliteTopicRepository        │
 │  SnoozeSchedule • Ports       │ │  KeychainVault • CryptoService│
-│                               │ │  ProcessLock                  │
+│  TextSanitizer                │ │  ProcessLock                  │
 └───────────────────────────────┘ └───────────────────────────────┘
 
 ```

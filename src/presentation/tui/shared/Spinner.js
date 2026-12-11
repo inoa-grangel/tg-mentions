@@ -1,5 +1,5 @@
+import { sanitizeText } from "#domain/policies/TextSanitizer.js";
 import { term } from "./TerminalHelpers.js";
-import { sanitizeText } from "./TextSanitizer.js";
 
 export function createNpmSpinner() {
   const frames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
