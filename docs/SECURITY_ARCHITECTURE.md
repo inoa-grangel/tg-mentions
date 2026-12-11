@@ -10,7 +10,8 @@
 │                        Presentation Layer                       │
 │   cli/ (CliArgs, CliRunner)  •  state/ (TopicListState)         │
 │   formatters/ (TimestampFormatter)                              │
-│   tui/ (topics/TopicsVimTui, allowlist/AllowlistChecklistTui)   │
+│   tui/ (shell/TuiShell, onboarding/OnboardingScreen,            │
+│         topics/TopicsScreen, allowlist/AllowlistChecklistScreen)│
 └───────────────────────────────┬─────────────────────────────────┘
                                 │
 ┌───────────────────────────────▼─────────────────────────────────┐

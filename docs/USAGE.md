@@ -10,7 +10,7 @@ tg-mentions [flags]
 ### Flags
 
 - **`--allowlist`** _(aliases: `-s`, `--select-chats`, `--configure-chats`, `--list-chats`)_
-  Fetches all forum supergroups on your Telegram account and opens an interactive checklist TUI to configure `TG_ALLOWED_CHAT_IDS`. Blocked when an administrator `policy.json` enforces `allowedChatIds`.
+  Fetches all forum supergroups on your Telegram account, opens the interactive checklist inside the TUI to configure `TG_ALLOWED_CHAT_IDS`, and transitions directly into the main topics view upon saving. Blocked when an administrator `policy.json` enforces `allowedChatIds`.
 - **`--all`**
   Starts the main TUI on the `2:all.txt` buffer with hidden (`[forever]`, `[until-msg]`, `[until-@]`) and snoozed (`[zzz MMM DD HH:mm]`) topics displayed alongside active topics.
 - **`--open`**
@@ -114,17 +114,20 @@ Press `:` in `NORMAL` mode to enter commands:
 | `:sort [field] [dir]` | —                               | Sort by `msg` or `mention` in `asc` or `desc` order                                                                                                                                             |
 | `:all`                | `:a`                            | Toggle between `1:mentions.txt` and `2:all.txt`                                                                                                                                                 |
 | `:clear`              | —                               | Clear the active `/` search filter                                                                                                                                                              |
-| `:chats`              | `:groups`, `:allowlist`         | Show instructions for updating allowed groups                                                                                                                                                   |
+| `:allowlist`          | `:chats`, `:groups`             | Open the interactive forum supergroup selector inside the TUI (when not locked by `policy.json`) and reload topics upon saving                                                                  |
 | `:help`               | —                               | Display quick command summary in the status bar                                                                                                                                                 |
 | `:quit`               | `:q`, `:exit`                   | Exit the application                                                                                                                                                                            |
 
 ---
 
-## Allowlist Checklist TUI (`--allowlist`)
+## Allowlist Checklist TUI (`--allowlist` / `:allowlist`)
+
+Opened automatically on first setup, via `--allowlist`, or at any time inside the main TUI using `:allowlist` (`:chats`, `:groups`):
 
 | Key                     | Action                                                            |
 | ----------------------- | ----------------------------------------------------------------- |
 | `j`/`k` or `↑`/`↓`      | Move cursor through forum supergroups                             |
+| `g` / `G`               | Jump to the first or last row in the list                         |
 | `Space`                 | Toggle check/uncheck on the focused group (or Check All on row 1) |
 | `a`                     | Toggle check/uncheck all forum supergroups                        |
 | `Enter`                 | Save selected chat IDs to `TG_ALLOWED_CHAT_IDS` in `.env`         |
