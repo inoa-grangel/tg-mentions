@@ -97,20 +97,18 @@ export class TdlibTelegramGateway extends TelegramGateway {
         filter: { _: "searchMessagesFilterMention" },
       });
 
-      if (!mentionRes.messages || mentionRes.messages.length === 0) continue;
-
       const latestMentionByTopic = new Map();
-      for (const msg of mentionRes.messages) {
+      for (const msg of mentionRes.messages ?? []) {
         const topicId = getMessageTopicId(msg);
         if (topicId && !latestMentionByTopic.has(topicId)) {
           latestMentionByTopic.set(topicId, { id: msg.id, date: msg.date });
         }
       }
 
-      if (latestMentionByTopic.size === 0) continue;
-
       const username = supergroup.usernames?.active_usernames?.[0];
+      const processedTopicIds = new Set();
 
+      // 1. Tópicos com menção
       for (const [topicId, latestMention] of latestMentionByTopic) {
         try {
           const topic = await this.client.invoke({
@@ -120,6 +118,7 @@ export class TdlibTelegramGateway extends TelegramGateway {
           });
 
           if (topic.info.is_closed) continue;
+          processedTopicIds.add(topicId);
 
           const lastMessageDate =
             topic.last_message?.date ??
@@ -133,7 +132,8 @@ export class TdlibTelegramGateway extends TelegramGateway {
             topicName: topic.info.name,
             lastMessageDate,
             lastMentionDate: latestMention.date,
-            unreadCount: topic.unread_mention_count,
+            unreadCount: topic.unread_mention_count || topic.unread_count || 0,
+            hasMention: true,
             username,
             supergroupId: supergroup.id,
             rawTopicId: getRawTopicId(topic),
@@ -142,6 +142,48 @@ export class TdlibTelegramGateway extends TelegramGateway {
         } catch {
           // Topic may have been deleted
         }
+      }
+
+      // 2. Tópicos com mensagens não lidas sem menção
+      try {
+        const forumTopicsRes = await this.client.invoke({
+          _: "getForumTopics",
+          chat_id: chat.id,
+          query: "",
+          offset_date: 0,
+          offset_message_id: 0,
+          offset_forum_topic_id: 0,
+          limit: 100,
+        });
+
+        for (const topic of forumTopicsRes.topics ?? []) {
+          const topicId = topic.info?.forum_topic_id;
+          if (!topicId || processedTopicIds.has(topicId)) continue;
+          if (topic.info.is_closed) continue;
+          if ((topic.unread_count ?? 0) <= 0) continue;
+          if ((topic.unread_mention_count ?? 0) > 0) continue;
+
+          const lastMsgId = topic.last_message?.id ?? 0;
+          const lastMessageDate =
+            topic.last_message?.date ?? topic.info.creation_date;
+
+          rawResults.push({
+            chatId: chat.id,
+            topicId,
+            groupTitle: safeGroupTitle,
+            topicName: topic.info.name,
+            lastMessageDate,
+            lastMentionDate: null,
+            unreadCount: topic.unread_count,
+            hasMention: false,
+            username,
+            supergroupId: supergroup.id,
+            rawTopicId: getRawTopicId(topic),
+            rawMsgId: lastMsgId ? Math.floor(lastMsgId / 1048576) : 0,
+          });
+        }
+      } catch {
+        // Ignore if forum topics cannot be listed for this chat
       }
     }
 
