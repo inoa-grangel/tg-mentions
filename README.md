@@ -71,7 +71,7 @@ tg-mentions [options]
 | Flag             | Description                                                                                                                   |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | _(no flags)_     | Fetch active mentioned and unread topics across allowlisted forums and launch the Vim TUI.                                    |
-| `--select-chats` | Open the interactive forum supergroup allowlist selector and save to `.env`. _(Aliases: `--configure-chats`, `--list-chats`)_ |
+| `--allowlist`    | Open the interactive forum supergroup allowlist selector and save to `.env`. _(Aliases: `-s`, `--select-chats`, `--configure-chats`, `--list-chats`)_ |
 | `--all`          | Start the TUI on the `2:all.txt` buffer with hidden and snoozed topics visible.                                               |
 | `--open`         | Immediately open the highest-priority visible mentioned topic without launching the TUI.                                      |
 | `--web`          | Force `https://t.me/...` web links instead of `tg://` desktop deep links (unless prohibited by corporate policy).             |

@@ -189,7 +189,7 @@ export function parseVimCommand(
       return {
         type: "STATUS",
         message:
-          "Run `tg-mentions --select-chats` anytime to update allowed groups",
+          "Run `tg-mentions --allowlist` anytime to update allowed groups",
         isError: false,
       };
 

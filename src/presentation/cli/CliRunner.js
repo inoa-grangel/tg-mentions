@@ -17,7 +17,7 @@ export async function runCli(cliArgs, container) {
     return 0;
   }
 
-  if (cliArgs.selectChats && container.policy.enforcedByPolicy) {
+  if (cliArgs.allowlist && container.policy.enforcedByPolicy) {
     throw new Error(
       `Corporate policy is enforced via ${container.policyLoader.getPolicyPath()}; interactive chat selection is disabled.`,
     );
@@ -65,8 +65,8 @@ export async function runCli(cliArgs, container) {
 
     // Configure corporate allowlist if missing or requested
     let allowedChatIds = container.policy.allowedChatIds;
-    if (cliArgs.selectChats || !allowedChatIds) {
-      if (!allowedChatIds && !cliArgs.selectChats) {
+    if (cliArgs.allowlist || !allowedChatIds) {
+      if (!allowedChatIds && !cliArgs.allowlist) {
         term.yellow(
           `Corporate policy: TG_ALLOWED_CHAT_IDS is not configured in ${container.paths.envPath}.\nLaunching interactive group selector...\n`,
         );
@@ -81,7 +81,7 @@ export async function runCli(cliArgs, container) {
         `Saved ${allowedChatIds.size} corporate chat ID(s) to TG_ALLOWED_CHAT_IDS in ${container.paths.envPath}\n\n`,
       );
 
-      if (cliArgs.selectChats) {
+      if (cliArgs.allowlist) {
         return 0;
       }
     }
