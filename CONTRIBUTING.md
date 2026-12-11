@@ -26,10 +26,15 @@ Thank you for your interest in contributing to `tg-mentions`! Because this tool 
 
 `tg-mentions` follows a **Clean / Hexagonal Architecture** organized under `src/` using Node.js subpath imports (`#*` mapped to `./src/*`):
 
-- **`src/domain/`** — Pure domain entities (`MentionedTopic`), policies (`CorporatePolicy`), value objects (`DeepLink`, `SnoozeSchedule`, `TopicKey`), and port interfaces (`AuditLogger`, `SecretVault`, `TelegramGateway`, `TopicRepository`). **Must have zero infrastructure or UI dependencies.**
-- **`src/application/`** — Use-case orchestrators (`ConfigureAllowlist`, `FetchMentionedTopics`, `HideTopic`, `UnhideTopic`, `PurgeLocalData`) that coordinate domain objects and ports.
+- **`src/domain/`** — Pure domain entities (`MentionedTopic`), policies (`CorporatePolicy`, `TextSanitizer`), value objects (`DeepLink`, `SnoozeSchedule`, `TopicKey`), and port interfaces (`AuditLogger`, `SecretVault`, `TelegramGateway`, `TopicRepository`). **Must have zero infrastructure or UI dependencies.**
+- **`src/application/`** — Use-case orchestrators (`ConfigureAllowlist`, `FetchMentionedTopics`, `HideTopic`, `UnhideTopic`, `PurgeLocalData`) and feed/cache sync orchestration (`TopicFeedService`) that coordinate domain objects and ports.
 - **`src/infrastructure/`** — Adapters for OS paths/launchers (`os/`), `.env` and `node:sqlite` persistence (`persistence/`), cryptography/keychain/audit/policy enforcement (`security/`), and TDLib (`telegram/`).
-- **`src/presentation/`** — CLI argument parsing (`cli/`) and `terminal-kit` TUI views (`tui/`).
+- **`src/bootstrap/`** — Composition root (`AppContainer`) and credential/key provisioning (`CredentialProvisioner`) that wire infrastructure adapters and application use cases together and manage resource cleanup.
+- **`src/presentation/`** — UI-agnostic state and formatters plus terminal interfaces:
+  - `cli/` — Argument parsing (`CliArgs`) and terminal execution runner (`CliRunner`).
+  - `state/` — UI-agnostic list filtering, search, sorting, and grouping (`TopicListState`).
+  - `formatters/` — Pure presentation formatters (`TimestampFormatter`).
+  - `tui/` — `terminal-kit` components organized into `shared/` (`TerminalHelpers`, `Spinner`), `topics/` (`TopicsVimTui`, `TopicsTuiRenderer`, `VimKeymapHandler`, `VimCommandParser`), and `allowlist/` (`AllowlistChecklistTui`).
 
 ---
 
