@@ -1,19 +1,19 @@
 # tg-mentions
 
-> **Security-hardened terminal UI (TUI) and CLI tool to list, triage, snooze, and open active Telegram forum topics where you have been mentioned.**
+> **Security-hardened terminal UI (TUI) and CLI tool to list, triage, snooze, and open active Telegram forum topics where you have been mentioned or have unread messages.**
 
-Built with Node.js (ESM), native TDLib (`tdl` + `prebuilt-tdlib`), built-in `node:sqlite`, and `terminal-kit`, `tg-mentions` scans your allowlisted Telegram forum supergroups for unread/active mentions and presents them in a Vim-inspired terminal interface with direct `tg://` desktop deep links and `https://t.me` fallbacks.
+Built with Node.js (ESM), native TDLib (`tdl` + `prebuilt-tdlib`), built-in `node:sqlite`, and `terminal-kit`, `tg-mentions` scans your allowlisted Telegram forum supergroups for unread/active mentions and unread topics, presenting them in a Vim-inspired terminal interface with direct `tg://` desktop deep links and `https://t.me` fallbacks.
 
 ---
 
 ## Features
 
-- **Forum Mention Triage:** Scans allowlisted Telegram forum supergroups for active mentions, sortable by latest message or mention date (`S`).
-- **Vim-Style Terminal UI (TUI):** Fast keyboard-driven navigation (`j`/`k`, `gg`/`G`), live fuzzy filtering (`/`), command mode (`:`), clipboard link copying (`y`/`Y`), and one-key link opening (`Enter`/`o` for Desktop app, `O` for Web).
+- **Forum Mention & Unread Triage:** Scans allowlisted Telegram forum supergroups across three Vim-style views (`1:mentions.txt` for active mentions, `2:all.txt` for all mentions grouped by priority, and `3:unread.txt` for unread topics without mentions), sortable by latest message or mention date (`S`).
+- **Vim-Style Terminal UI (TUI):** Fast keyboard-driven navigation (`j`/`k`, `gg`/`G`), Vim buffer/tab switching (`gt`/`gT`, `{n}gt`, `]b`/`[b`, `:b`, `:ls`), live fuzzy filtering (`/`), command mode (`:`), clipboard link copying (`y`/`Y`), and one-key link opening (`Enter`/`o` for Desktop app, `O` for Web).
 - **Flexible Topic Hiding & Smart Snoozing:**
-  - **Hide forever (`d`)** until retention expiration.
+  - **Hide forever (`h` / `d`)** until retention expiration.
   - **Hide until new message (`m`)** or **until new mention/reply (`M`)** — automatically wakes when relevant activity arrives.
-  - **Smart Snooze (`h` / `s`)** — context-aware presets (`Later today`, `Tomorrow`, `Later this week`, `This weekend`, `Next week`, `Later this month` / `Next month` with weekend skipping), relative durations (`45m`), 24h times (`18:30`), or ISO timestamps (`2026-11-30 09:00`). Displays inline expiration (`[zzz MMM DD HH:mm]`) and detailed countdowns (`i` / `:info`).
+  - **Smart Snooze (`s`)** — context-aware presets (`Later today`, `Tomorrow`, `Later this week`, `This weekend`, `Next week`, `Later this month` / `Next month` with weekend skipping), relative durations (`45m`), 24h times (`18:30`), or ISO timestamps (`2026-11-30 09:00`). Displays inline expiration (`[zzz MMM DD HH:mm]`) and detailed countdowns (`i` / `:info`).
 - **Zero-Plaintext Credential Vault:** Stores Telegram API credentials (`TG_API_ID`, `TG_API_HASH`) and a 256-bit master encryption key exclusively in your OS credential store (**macOS Keychain**, **Windows DPAPI**, or **Linux `secret-tool` / `libsecret`**).
 - **Encrypted Local State & Tamper-Evident Audit Log:**
   - HKDF-SHA256 subkey derivation for metadata encryption, blind indexing, and audit signing.
@@ -43,6 +43,7 @@ cd tg-mentions
 npm ci --ignore-scripts --audit
 npm link
 ```
+
 ````
 
 ### First Run & Setup
@@ -69,20 +70,20 @@ tg-mentions [options]
 
 | Flag             | Description                                                                                                                   |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| _(no flags)_     | Fetch active mentioned topics across allowlisted forums and launch the Vim TUI.                                               |
+| _(no flags)_     | Fetch active mentioned and unread topics across allowlisted forums and launch the Vim TUI.                                    |
 | `--select-chats` | Open the interactive forum supergroup allowlist selector and save to `.env`. _(Aliases: `--configure-chats`, `--list-chats`)_ |
-| `--all`          | Start the TUI with hidden and snoozed topics visible.                                                                         |
+| `--all`          | Start the TUI on the `2:all.txt` buffer with hidden and snoozed topics visible.                                               |
 | `--open`         | Immediately open the highest-priority visible mentioned topic without launching the TUI.                                      |
 | `--web`          | Force `https://t.me/...` web links instead of `tg://` desktop deep links (unless prohibited by corporate policy).             |
 | `--purge`        | Wipe all local TDLib session databases, cached files, SQLite state, audit logs, `.env`, and OS vault secrets.                 |
 
-For full keyboard shortcuts and `:command` mode references, see [docs/USAGE.md](https://www.google.com/search?q=docs/USAGE.md).
+For full keyboard shortcuts, buffer switching, and `:command` mode references, see [docs/USAGE.md](https://www.google.com/search?q=docs/USAGE.md).
 
 ---
 
 ## Documentation
 
-- **[Usage & TUI Keybindings Guide](https://www.google.com/search?q=docs/USAGE.md)** — Complete reference for Vim navigation, hide/snooze workflows, search filters, and `:command` syntax.
+- **[Usage & TUI Keybindings Guide](https://www.google.com/search?q=docs/USAGE.md)** — Complete reference for Vim navigation, buffer/view switching, hide/snooze workflows, search filters, and `:command` syntax.
 - **[Configuration & Enterprise Policy](https://www.google.com/search?q=docs/CONFIGURATION.md)** — Environment variables, storage paths, `policy.json` schema, proxy settings, and TDLib SHA-256 pinning.
 - **[Security & Architecture](https://www.google.com/search?q=docs/SECURITY_ARCHITECTURE.md)** — Clean architecture layers, HKDF key hierarchy, SQLite blind indexing, and hash-chained audit logging.
 - **[Contributing](CONTRIBUTING.md)** — Development setup, coding conventions, and pull request guidelines.
@@ -93,3 +94,4 @@ For full keyboard shortcuts and `:command` mode references, see [docs/USAGE.md](
 ## License
 
 MIT © [Gabriel Rangel de Abreu](https://www.google.com/search?q=LICENSE)
+````

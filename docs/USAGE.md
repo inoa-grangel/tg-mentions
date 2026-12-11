@@ -4,6 +4,7 @@
 
 ```bash
 tg-mentions [flags]
+
 ```
 
 ### Flags
@@ -11,7 +12,7 @@ tg-mentions [flags]
 - **`--select-chats`** _(aliases: `--configure-chats`, `--list-chats`)_
   Fetches all forum supergroups on your Telegram account and opens an interactive checklist TUI to configure `TG_ALLOWED_CHAT_IDS`. Blocked when an administrator `policy.json` enforces `allowedChatIds`.
 - **`--all`**
-  Starts the main TUI with hidden (`[forever]`, `[until-msg]`, `[until-@]`) and snoozed (`[zzz MMM DD HH:mm]`) topics displayed alongside active topics.
+  Starts the main TUI on the `2:all.txt` buffer with hidden (`[forever]`, `[until-msg]`, `[until-@]`) and snoozed (`[zzz MMM DD HH:mm]`) topics displayed alongside active topics.
 - **`--open`**
   Non-interactively opens the top active mentioned topic in Telegram Desktop (or browser if Desktop is unavailable) and exits.
 - **`--web`**
@@ -21,17 +22,32 @@ tg-mentions [flags]
 
 ---
 
+## Views & Buffers
+
+The TUI organizes topics into three Vim-style buffers displayed in the top tabline:
+
+- **`1:mentions.txt`** _(default)_ — Active forum topics where you have been mentioned or replied to.
+- **`2:all.txt`** — All mentioned topics grouped by priority (`ACTIVE`, `SNOOZED`, `FOLLOWING`, `WAITING MENTION / REPLY`, and `HIDDEN FOREVER`).
+- **`3:unread.txt`** — Open forum topics with unread messages where you have **not** been mentioned.
+
+---
+
 ## Main TUI (`NORMAL` Mode)
 
-### Navigation
+### Navigation & Buffer Switching
 
-| Key                   | Action                                     |
-| --------------------- | ------------------------------------------ |
-| `j` or `↓`            | Move cursor down (wraps around)            |
-| `k` or `↑`            | Move cursor up (wraps around)              |
-| `gg`                  | Jump to the first topic                    |
-| `G`                   | Jump to the last topic                     |
-| `:<number>` + `Enter` | Jump to a specific row number (e.g., `:5`) |
+| Key                   | Action                                                |
+| --------------------- | ----------------------------------------------------- |
+| `j` or `↓`            | Move cursor down (wraps around)                       |
+| `k` or `↑`            | Move cursor up (wraps around)                         |
+| `gg`                  | Jump to the first topic                               |
+| `G`                   | Jump to the last topic                                |
+| `:<number>` + `Enter` | Jump to a specific row number (e.g., `:5`)            |
+| `gt` or `]b`          | Switch to the next view/buffer                        |
+| `gT` or `[b`          | Switch to the previous view/buffer                    |
+| `{n}gt`               | Jump directly to buffer `n` (`1gt`, `2gt`, `3gt`)     |
+| `Ctrl+6` (`Ctrl+^`)   | Switch back to the previously active buffer           |
+| `a`                   | Quick-toggle between `1:mentions.txt` and `2:all.txt` |
 
 ### Opening, Copying & Refreshing
 
@@ -41,19 +57,18 @@ tg-mentions [flags]
 | `O`            | Force-open the selected topic in your web browser (`https://t.me/...`)                                                    |
 | `y` / `Y`      | Copy default app link (`y`) or web link (`Y`) to clipboard                                                                |
 | `S`            | Cycle topic sort mode (`msg` / `mention` and `desc` / `asc`)                                                              |
-| `r`            | Reload active mentions from Telegram                                                                                      |
+| `r`            | Reload active mentions and unread topics from Telegram                                                                    |
 
 ### Hiding, Snoozing & Inspection
 
 | Key             | Action                                                                               |
 | --------------- | ------------------------------------------------------------------------------------ |
-| `h` or `s`      | Open the unified **Hide / Snooze Menu** for the selected topic                       |
-| `d`             | Quick-action: **Hide forever** (`[forever]`)                                         |
+| `h`             | Quick-action: **Hide forever** (`[forever]`)                                         |
+| `s`             | Open the **Snooze Menu** for the selected topic                                      |
 | `m`             | Quick-action: **Hide until a new message arrives** (`[until-msg]`)                   |
 | `M`             | Quick-action: **Hide until a new mention or reply arrives** (`[until-@]`)            |
 | `i`             | Inspect the selected topic's hide status and remaining snooze time in the status bar |
 | `u`             | Unhide / unsnooze the currently selected hidden topic                                |
-| `a`             | Toggle visibility of hidden and snoozed topics (`[+hidden]`)                         |
 | `/`             | Enter **Search Mode** to filter topics by topic name or group title                  |
 | `Esc`           | Clear active search filter (in `NORMAL` mode) or cancel current prompt               |
 | `:`             | Enter **Command Mode**                                                               |
@@ -61,9 +76,9 @@ tg-mentions [flags]
 
 ---
 
-## Hide & Snooze Menu (`h` / `s`)
+## Snooze Menu (`s`)
 
-Press `h` or `s` to open the unified Hide / Snooze selection menu. Select an option using `1`–`6`, `j`/`k`, or `↑`/`↓` and press `Enter`, or press `:` inside the menu to type a custom `:snooze` duration/date directly:
+Press `s` to open the Snooze selection menu. Select an option using `1`–`6`, `j`/`k`, or `↑`/`↓` and press `Enter`, or press `:` inside the menu to type a custom `:snooze` duration/date directly:
 
 - **`Later today (5:00 PM)`** _(alias: `lt`)_ — Shown when at least 1 hour remains before 5:00 PM.
 - **`Tomorrow (9:00 AM)`** _(alias: `tm`)_ — Next morning at 9:00 AM.
@@ -81,21 +96,27 @@ Snoozed topics display their expiration timestamp inline (`[zzz MMM DD HH:mm]`) 
 
 Press `:` in `NORMAL` mode to enter commands:
 
-| Command               | Aliases                         | Description                                                                                                                                                                                                      |
-| --------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `:open`               | `:o`                            | Open the selected topic                                                                                                                                                                                          |
-| `:copy`               | `:y`, `:link`                   | Copy topic link (`:copy web` for `https://t.me/...`)                                                                                                                                                             |
-| `:reload`             | `:r`, `:refresh`                | Reload topics from Telegram                                                                                                                                                                                      |
-| `:hide`               | `:h`, `:snooze`, `:s`           | Open the unified Hide / Snooze Menu                                                                                                                                                                              |
-| `:snooze <spec>`      | `:s <spec>`, `:hide <spec>`     | Snooze using a preset/alias (`tomorrow`, `nw`, `lt`), relative duration (`45m`, `2h`, `4d`, `1w`), 24h time (`18:30`), ISO date/time (`2026-11-30` or `2026-11-30 09:00`), or mode (`forever`, `msg`, `mention`) |
-| `:info`               | `:i`, `:status`                 | Show detailed hide state and remaining snooze duration for the selected topic                                                                                                                                    |
-| `:unhide`             | `:u`, `:unsnooze`, `:unarchive` | Unhide the selected topic                                                                                                                                                                                        |
-| `:sort [field] [dir]` | —                               | Sort by `msg` or `mention` in `asc` or `desc` order                                                                                                                                                              |
-| `:all`                | `:a`                            | Toggle showing hidden topics                                                                                                                                                                                     |
-| `:clear`              | —                               | Clear the active `/` search filter                                                                                                                                                                               |
-| `:chats`              | `:groups`, `:allowlist`         | Show instructions for updating allowed groups                                                                                                                                                                    |
-| `:help`               | —                               | Display quick command summary in the status bar                                                                                                                                                                  |
-| `:quit`               | `:q`, `:exit`                   | Exit the application                                                                                                                                                                                             |
+| Command               | Aliases                         | Description                                                                                                                                                                                     |
+| --------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `:buffer <target>`    | `:b <target>`                   | Switch to a buffer by number (`1`, `2`, `3`), name (`mentions`, `all`, `unread`), or `#` for the previous buffer                                                                                |
+| `:bnext`              | `:bn`                           | Switch to the next buffer                                                                                                                                                                       |
+| `:bprev`              | `:bp`, `:bprevious`             | Switch to the previous buffer                                                                                                                                                                   |
+| `:bfirst`             | `:bf`                           | Switch to the first buffer (`1:mentions.txt`)                                                                                                                                                   |
+| `:blast`              | `:bl`                           | Switch to the last buffer (`3:unread.txt`)                                                                                                                                                      |
+| `:buffers`            | `:ls`                           | List all available buffers in the status bar                                                                                                                                                    |
+| `:open`               | `:o`                            | Open the selected topic                                                                                                                                                                         |
+| `:copy`               | `:y`, `:link`                   | Copy topic link (`:copy web` for `https://t.me/...`)                                                                                                                                            |
+| `:reload`             | `:r`, `:refresh`                | Reload topics from Telegram                                                                                                                                                                     |
+| `:hide`               | `:h`, `:d`, `:archive`          | Hide the selected topic forever                                                                                                                                                                 |
+| `:snooze [spec]`      | `:s [spec]`                     | Open the Snooze Menu, or snooze directly using an alias (`tomorrow`, `nw`, `lt`), duration (`45m`, `2h`, `4d`, `1w`), 24h time (`18:30`), or ISO date/time (`2026-11-30` or `2026-11-30 09:00`) |
+| `:info`               | `:i`, `:status`                 | Show detailed hide state and remaining snooze duration for the selected topic                                                                                                                   |
+| `:unhide`             | `:u`, `:unsnooze`, `:unarchive` | Unhide the selected topic                                                                                                                                                                       |
+| `:sort [field] [dir]` | —                               | Sort by `msg` or `mention` in `asc` or `desc` order                                                                                                                                             |
+| `:all`                | `:a`                            | Toggle between `1:mentions.txt` and `2:all.txt`                                                                                                                                                 |
+| `:clear`              | —                               | Clear the active `/` search filter                                                                                                                                                              |
+| `:chats`              | `:groups`, `:allowlist`         | Show instructions for updating allowed groups                                                                                                                                                   |
+| `:help`               | —                               | Display quick command summary in the status bar                                                                                                                                                 |
+| `:quit`               | `:q`, `:exit`                   | Exit the application                                                                                                                                                                            |
 
 ---
 
