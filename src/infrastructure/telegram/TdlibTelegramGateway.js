@@ -66,127 +66,150 @@ export class TdlibTelegramGateway extends TelegramGateway {
     return forums;
   }
 
-  async fetchMentionedTopicsInForums(allowedChatIds, onProgress) {
-    const chatIds = await this._loadAllMainChats();
-    const rawResults = [];
+  async _scanSingleForumChat(chatId) {
+    const chat = await this.client.invoke({ _: "getChat", chat_id: chatId });
+    if (chat.type?._ !== "chatTypeSupergroup" || chat.type.is_channel) {
+      return [];
+    }
 
-    for (let i = 0; i < chatIds.length; i++) {
-      const chatId = chatIds[i];
-      if (!allowedChatIds.has(chatId)) continue;
+    const supergroup = await this.client.invoke({
+      _: "getSupergroup",
+      supergroup_id: chat.type.supergroup_id,
+    });
+    if (!supergroup.is_forum) return [];
 
-      const chat = await this.client.invoke({ _: "getChat", chat_id: chatId });
-      if (chat.type?._ !== "chatTypeSupergroup" || chat.type.is_channel)
-        continue;
+    const safeGroupTitle = sanitizeText(chat.title) || `Group ${chat.id}`;
+    const username = supergroup.usernames?.active_usernames?.[0];
+    const chatResults = [];
+    const processedTopicIds = new Set();
 
-      const supergroup = await this.client.invoke({
-        _: "getSupergroup",
-        supergroup_id: chat.type.supergroup_id,
-      });
-      if (!supergroup.is_forum) continue;
+    // 1. Busca menções no supergrupo
+    const mentionRes = await this.client.invoke({
+      _: "searchChatMessages",
+      chat_id: chat.id,
+      query: "",
+      from_message_id: 0,
+      offset: 0,
+      limit: 100,
+      filter: { _: "searchMessagesFilterMention" },
+    });
 
-      const safeGroupTitle = sanitizeText(chat.title) || `Group ${chat.id}`;
-      onProgress?.(`Scanning ${safeGroupTitle}...`);
-
-      const mentionRes = await this.client.invoke({
-        _: "searchChatMessages",
-        chat_id: chat.id,
-        query: "",
-        from_message_id: 0,
-        offset: 0,
-        limit: 100,
-        filter: { _: "searchMessagesFilterMention" },
-      });
-
-      const latestMentionByTopic = new Map();
-      for (const msg of mentionRes.messages ?? []) {
-        const topicId = getMessageTopicId(msg);
-        if (topicId && !latestMentionByTopic.has(topicId)) {
-          latestMentionByTopic.set(topicId, { id: msg.id, date: msg.date });
-        }
-      }
-
-      const username = supergroup.usernames?.active_usernames?.[0];
-      const processedTopicIds = new Set();
-
-      // 1. Tópicos com menção
-      for (const [topicId, latestMention] of latestMentionByTopic) {
-        try {
-          const topic = await this.client.invoke({
-            _: "getForumTopic",
-            chat_id: chat.id,
-            forum_topic_id: topicId,
-          });
-
-          if (topic.info.is_closed) continue;
-          processedTopicIds.add(topicId);
-
-          const lastMessageDate =
-            topic.last_message?.date ??
-            latestMention.date ??
-            topic.info.creation_date;
-
-          rawResults.push({
-            chatId: chat.id,
-            topicId,
-            groupTitle: safeGroupTitle,
-            topicName: topic.info.name,
-            lastMessageDate,
-            lastMentionDate: latestMention.date,
-            unreadCount: topic.unread_mention_count || topic.unread_count || 0,
-            hasMention: true,
-            username,
-            supergroupId: supergroup.id,
-            rawTopicId: getRawTopicId(topic),
-            rawMsgId: Math.floor(latestMention.id / 1048576),
-          });
-        } catch {
-          // Topic may have been deleted
-        }
-      }
-
-      // 2. Tópicos com mensagens não lidas sem menção
-      try {
-        const forumTopicsRes = await this.client.invoke({
-          _: "getForumTopics",
-          chat_id: chat.id,
-          query: "",
-          offset_date: 0,
-          offset_message_id: 0,
-          offset_forum_topic_id: 0,
-          limit: 100,
-        });
-
-        for (const topic of forumTopicsRes.topics ?? []) {
-          const topicId = topic.info?.forum_topic_id;
-          if (!topicId || processedTopicIds.has(topicId)) continue;
-          if (topic.info.is_closed) continue;
-          if ((topic.unread_count ?? 0) <= 0) continue;
-          if ((topic.unread_mention_count ?? 0) > 0) continue;
-
-          const lastMsgId = topic.last_message?.id ?? 0;
-          const lastMessageDate =
-            topic.last_message?.date ?? topic.info.creation_date;
-
-          rawResults.push({
-            chatId: chat.id,
-            topicId,
-            groupTitle: safeGroupTitle,
-            topicName: topic.info.name,
-            lastMessageDate,
-            lastMentionDate: null,
-            unreadCount: topic.unread_count,
-            hasMention: false,
-            username,
-            supergroupId: supergroup.id,
-            rawTopicId: getRawTopicId(topic),
-            rawMsgId: lastMsgId ? Math.floor(lastMsgId / 1048576) : 0,
-          });
-        }
-      } catch {
-        // Ignore if forum topics cannot be listed for this chat
+    const latestMentionByTopic = new Map();
+    for (const msg of mentionRes.messages ?? []) {
+      const topicId = getMessageTopicId(msg);
+      if (topicId && !latestMentionByTopic.has(topicId)) {
+        latestMentionByTopic.set(topicId, { id: msg.id, date: msg.date });
       }
     }
 
-    return rawResults;
+    // Hidrata detalhes dos tópicos com menção em paralelo
+    const mentionTopics = await Promise.all(
+      [...latestMentionByTopic.entries()].map(
+        async ([topicId, latestMention]) => {
+          try {
+            const topic = await this.client.invoke({
+              _: "getForumTopic",
+              chat_id: chat.id,
+              forum_topic_id: topicId,
+            });
+            if (topic.info.is_closed) return null;
+
+            processedTopicIds.add(topicId);
+            const lastMessageDate =
+              topic.last_message?.date ??
+              latestMention.date ??
+              topic.info.creation_date;
+
+            return {
+              chatId: chat.id,
+              topicId,
+              groupTitle: safeGroupTitle,
+              topicName: topic.info.name,
+              lastMessageDate,
+              lastMentionDate: latestMention.date,
+              unreadCount: topic.unread_mention_count || topic.unread_count || 0,
+              hasMention: true,
+              username,
+              supergroupId: supergroup.id,
+              rawTopicId: getRawTopicId(topic),
+              rawMsgId: Math.floor(latestMention.id / 1048576),
+            };
+          } catch {
+            return null;
+          }
+        },
+      ),
+    );
+
+    for (const item of mentionTopics) {
+      if (item) chatResults.push(item);
+    }
+
+    // 2. Busca tópicos abertos com mensagens não lidas sem menção
+    try {
+      const forumTopicsRes = await this.client.invoke({
+        _: "getForumTopics",
+        chat_id: chat.id,
+        query: "",
+        offset_date: 0,
+        offset_message_id: 0,
+        offset_forum_topic_id: 0,
+        limit: 100,
+      });
+
+      for (const topic of forumTopicsRes.topics ?? []) {
+        const topicId = topic.info?.forum_topic_id;
+        if (!topicId || processedTopicIds.has(topicId)) continue;
+        if (topic.info.is_closed) continue;
+        if ((topic.unread_count ?? 0) <= 0) continue;
+        if ((topic.unread_mention_count ?? 0) > 0) continue;
+
+        const lastMsgId = topic.last_message?.id ?? 0;
+        const lastMessageDate =
+          topic.last_message?.date ?? topic.info.creation_date;
+
+        chatResults.push({
+          chatId: chat.id,
+          topicId,
+          groupTitle: safeGroupTitle,
+          topicName: topic.info.name,
+          lastMessageDate,
+          lastMentionDate: null,
+          unreadCount: topic.unread_count,
+          hasMention: false,
+          username,
+          supergroupId: supergroup.id,
+          rawTopicId: getRawTopicId(topic),
+          rawMsgId: lastMsgId ? Math.floor(lastMsgId / 1048576) : 0,
+        });
+      }
+    } catch {
+      // Ignora caso algum supergrupo restrinja getForumTopics
+    }
+
+    return chatResults;
+  }
+
+  async fetchMentionedTopicsInForums(allowedChatIds, onProgress) {
+    const targetIds = [...allowedChatIds];
+    let completed = 0;
+
+    onProgress?.(`Scanning ${targetIds.length} forum(s) in parallel...`);
+
+    const perChatResults = await Promise.all(
+      targetIds.map(async (chatId) => {
+        try {
+          const items = await this._scanSingleForumChat(chatId);
+          completed++;
+          onProgress?.(`Scanned ${completed}/${targetIds.length} forum(s)...`);
+          return items;
+        } catch {
+          completed++;
+          return [];
+        }
+      }),
+    );
+
+    return perChatResults.flat();
   }
 }

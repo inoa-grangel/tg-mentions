@@ -24,6 +24,7 @@ const BUFFERS = [
 export function runVimTui({
   initialItems,
   initialShowAll,
+  initialSyncPromise = null,
   onReload,
   onHide,
   onUnhide,
@@ -38,7 +39,8 @@ export function runVimTui({
     let allItems = [...initialItems];
     let activeBufferIdx = initialShowAll ? 1 : 0;
     let previousBufferIdx = activeBufferIdx;
-    let isReloading = false;
+    let isReloading = Boolean(initialSyncPromise);
+    let isClosed = false;
     let sortBy = "msg";
     let sortDir = "desc";
     let mode = "NORMAL";
@@ -51,8 +53,9 @@ export function runVimTui({
     let scrollOffset = 0;
     let snoozeCursor = 0;
     let activeSnoozePresets = [];
-    let statusMsg =
-      "j/k: move • Enter: open • gt/gT: switch view • h: hide • s: snooze • r: reload";
+    let statusMsg = initialSyncPromise
+      ? "Loaded from encrypted cache • syncing latest topics..."
+      : "j/k: move • Enter: open • gt/gT: switch view • h: hide • s: snooze • r: reload";
     let statusIsError = false;
 
     const currentBuffer = () => BUFFERS[activeBufferIdx];
@@ -127,7 +130,6 @@ export function runVimTui({
         );
       });
 
-      // Buffers planos ("mentions" e "unread")
       if (bufId !== "all") {
         const effectiveSortBy = bufId === "unread" ? "msg" : sortBy;
         const sorted = sortTopics(filtered, effectiveSortBy, sortDir);
@@ -141,7 +143,6 @@ export function runVimTui({
         };
       }
 
-      // Buffer "all": agrupado por prioridade com cabeçalhos
       const groups = groupTopicsByPriority(filtered, sortBy, sortDir);
       const visible = [];
       const rows = [];
@@ -246,6 +247,7 @@ export function runVimTui({
     };
 
     const render = () => {
+      if (isClosed) return;
       const cols = Math.max(40, term.width || 80);
       const rows = Math.max(12, term.height || 24);
       const { visible, rows: displayRows } = getVisibleData();
@@ -277,7 +279,7 @@ export function runVimTui({
       ).join("");
 
       const filterBadge = searchQuery ? ` [/${searchQuery}]` : "";
-      const reloadBadge = isReloading ? " [reloading...]" : "";
+      const reloadBadge = isReloading ? " [syncing...]" : "";
       const effectiveSortBy = currentBuffer().id === "unread" ? "msg" : sortBy;
       const sortBadge = ` [${effectiveSortBy} ${sortDir === "asc" ? "↑" : "↓"}]`;
       const headerText = ` ${bufferTabs} (${visible.length}/${allItems.length})${sortBadge}${filterBadge}${reloadBadge}`;
@@ -433,7 +435,36 @@ export function runVimTui({
       }
     };
 
+    const applyRefreshedItems = (refreshed, previousKey) => {
+      allItems = refreshed;
+      const nextVisible = getVisibleData().visible;
+      if (previousKey) {
+        const keptIdx = nextVisible.findIndex(
+          (item) => item.key === previousKey,
+        );
+        cursor = keptIdx !== -1 ? keptIdx : 0;
+      } else {
+        cursor = 0;
+      }
+      scrollOffset = 0;
+
+      const activeMentions = allItems.filter(
+        (i) => i.hasMention && i.hideMode === null,
+      ).length;
+      const unreadNoMention = allItems.filter(
+        (i) => !i.hasMention && i.unreadCount > 0 && i.hideMode === null,
+      ).length;
+      const timeStr = formatTimestamp(Math.floor(Date.now() / 1000)).split(
+        " ",
+      )[1];
+      setStatus(
+        `Synced at ${timeStr} (${activeMentions} mentions, ${unreadNoMention} unread)`,
+      );
+    };
+
     const cleanup = () => {
+      if (isClosed) return;
+      isClosed = true;
       term.removeListener("key", onKey);
       term.removeListener("resize", render);
       term.grabInput(false);
@@ -472,31 +503,7 @@ export function runVimTui({
           setStatus(progressText);
           render();
         });
-        allItems = refreshed;
-
-        const nextVisible = getVisibleData().visible;
-        if (previousKey) {
-          const keptIdx = nextVisible.findIndex(
-            (item) => item.key === previousKey,
-          );
-          cursor = keptIdx !== -1 ? keptIdx : 0;
-        } else {
-          cursor = 0;
-        }
-        scrollOffset = 0;
-
-        const activeMentions = allItems.filter(
-          (i) => i.hasMention && i.hideMode === null,
-        ).length;
-        const unreadNoMention = allItems.filter(
-          (i) => !i.hasMention && i.unreadCount > 0 && i.hideMode === null,
-        ).length;
-        const timeStr = formatTimestamp(Math.floor(Date.now() / 1000)).split(
-          " ",
-        )[1];
-        setStatus(
-          `Reloaded at ${timeStr} (${activeMentions} mentions, ${unreadNoMention} unread)`,
-        );
+        applyRefreshedItems(refreshed, previousKey);
       } catch (err) {
         setStatus(`Reload failed: ${err?.message || err}`, true);
       } finally {
@@ -739,8 +746,6 @@ export function runVimTui({
         return;
       }
 
-      if (isReloading) return;
-
       if (mode === "COMMAND" || mode === "SEARCH") {
         if (name === "ESCAPE") {
           if (mode === "SEARCH") searchQuery = "";
@@ -829,13 +834,11 @@ export function runVimTui({
         return;
       }
 
-      // Prefixo numérico para {n}gt (ex: 1gt, 2gt, 3gt)
       if (/^[1-9]$/.test(name) && !pendingG && !pendingBracket) {
         pendingCount += name;
         return;
       }
 
-      // Sequências com 'g': gg, gt, gT, {n}gt
       if (name === "g") {
         if (pendingG) {
           cursor = 0;
@@ -869,7 +872,6 @@ export function runVimTui({
         }
       }
 
-      // Sequências ]b e [b (vim-unimpaired)
       if (name === "]" || name === "[") {
         pendingBracket = name;
         pendingCount = "";
@@ -887,7 +889,6 @@ export function runVimTui({
 
       pendingCount = "";
 
-      // Ctrl+6 / Ctrl+^ (alternar para o último buffer)
       if (name === "CTRL_6" || name === "CTRL_CARET") {
         switchBuffer(previousBufferIdx);
         render();
@@ -1011,6 +1012,23 @@ export function runVimTui({
         render();
       }
     };
+
+    if (initialSyncPromise) {
+      initialSyncPromise
+        .then((refreshed) => {
+          if (isClosed) return;
+          const previousKey = getVisibleData().visible[cursor]?.key;
+          applyRefreshedItems(refreshed, previousKey);
+        })
+        .catch((err) => {
+          if (isClosed) return;
+          setStatus(`Background sync failed: ${err?.message || err}`, true);
+        })
+        .finally(() => {
+          isReloading = false;
+          render();
+        });
+    }
 
     term.alternateScreenBuffer(true);
     term.grabInput(true);

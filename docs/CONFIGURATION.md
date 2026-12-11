@@ -12,11 +12,13 @@ By default, `tg-mentions` stores local state in an OS-specific user configuratio
 ```text
 <configDir>/
 ├── .env                        # Non-secret settings (TG_ALLOWED_CHAT_IDS, TG_RETENTION_DAYS)
+├── tg-mentions.lock            # Single-instance PID lockfile (0600, removed on exit)
 ├── tdlib-db/                   # Encrypted TDLib database
 ├── tdlib-files/                # TDLib temporary file directory
 └── data/
-    ├── tg-mentions.sqlite      # Encrypted hidden/snoozed topic states (WAL mode)
+    ├── tg-mentions.sqlite      # Encrypted hidden topic states & topic cache (WAL mode)
     └── audit.jsonl             # Tamper-evident hash-chained security audit log
+
 ```
 
 > **Security Restriction:** `TG_MENTIONS_HOME` cannot point to temporary directories (`/tmp`, `/var/tmp`, `AppData\Local\Temp`) or cloud-synced folders (OneDrive, Dropbox, Google Drive, iCloud, Box Sync, Nextcloud).
@@ -28,7 +30,7 @@ By default, `tg-mentions` stores local state in an OS-specific user configuratio
 Configure via `<configDir>/.env` or your shell environment:
 
 | Variable | Description | Default |
-| :--- | :--- | :--- |
+| --- | --- | --- |
 | `TG_ALLOWED_CHAT_IDS` | Comma-separated list of numeric Telegram forum supergroup chat IDs to scan (e.g., `-1001234567890,-1009876543210`). Managed automatically by `--select-chats`. | *(none — prompts selector on first run)* |
 | `TG_RETENTION_DAYS` | Number of days to retain `forever`-hidden topics and rotated audit log entries (minimum `1`). | `90` |
 | `TG_MENTIONS_HOME` | Custom directory path for `tg-mentions` configuration and data. Blocked if corporate policy sets `lockConfigDir: true`. | OS default config path |
@@ -41,8 +43,8 @@ Configure via `<configDir>/.env` or your shell environment:
 
 Organizations can centrally lock security settings by deploying an administrator-owned `policy.json` file:
 
-- **macOS / Linux:** `/etc/tg-mentions/policy.json` (directory and file must be owned by `root` with mode `0755`/`0644` or stricter — not writable by group or others)
-- **Windows:** `C:\ProgramData\tg-mentions\policy.json` (directory and file must be owned by `SYSTEM` `S-1-5-18` or `Administrators` `S-1-5-32-544`)
+* **macOS / Linux:** `/etc/tg-mentions/policy.json` (directory and file must be owned by `root` with mode `0755`/`0644` or stricter — not writable by group or others)
+* **Windows:** `C:\ProgramData\tg-mentions\policy.json` (directory and file must be owned by `SYSTEM` `S-1-5-18` or `Administrators` `S-1-5-32-544`)
 
 ### Example `policy.json`
 
@@ -59,12 +61,13 @@ Organizations can centrally lock security settings by deploying an administrator
     }
   }
 }
+
 ```
 
 ### Policy Fields
 
 | Field | Type | Required | Effect |
-| :--- | :--- | :--- | :--- |
+| --- | --- | --- | --- |
 | `allowedChatIds` | `number[]` | **Yes** | Enforces the exact list of allowed Telegram forum chat IDs. Disables `--select-chats` and overrides `TG_ALLOWED_CHAT_IDS`. |
 | `requireDesktopApp` | `boolean` | No | Blocks `https://t.me/` browser fallbacks and `--web`, requiring `tg://` Telegram Desktop links. |
 | `lockConfigDir` | `boolean` | No | Rejects `TG_MENTIONS_HOME` overrides so state stays in the standard OS user profile path. |
@@ -78,6 +81,7 @@ Before running on a new platform or after upgrading `prebuilt-tdlib`, compute th
 
 ```bash
 npm run verify:tdlib
+
 ```
 
 Update `APPROVED_TDJSON_SHA256` in `src/infrastructure/telegram/TdlibBinaryVerifier.js` with the verified 64-character lowercase hex digest for your target platform (`darwin-arm64`, `darwin-x64`, `linux-x64`, or `win32-x64`).

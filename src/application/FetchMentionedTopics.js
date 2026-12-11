@@ -7,6 +7,8 @@ import { TopicKey } from "#domain/value-objects/TopicKey.js";
 import { formatTimestamp } from "#presentation/tui/TerminalHelpers.js";
 import { sanitizeText } from "#presentation/tui/TextSanitizer.js";
 
+const DEFAULT_CACHE_MAX_AGE_MS = 15 * 60 * 1000; // 15 minutos
+
 export class FetchMentionedTopics {
   constructor({
     telegramGateway,
@@ -20,17 +22,17 @@ export class FetchMentionedTopics {
     this.auditLogger = auditLogger;
   }
 
-  async execute({ allowedChatIds, useAppScheme, onProgress }) {
-    this.topicRepository.purgeExpired();
-    onProgress?.("Loading Telegram chats...");
+  _computeAllowlistHash(allowedChatIds) {
+    const sortedIds = [...allowedChatIds]
+      .map(Number)
+      .sort((a, b) => a - b)
+      .join(",");
+    return this.cryptoService.computeBlindIndex(`allowlist:${sortedIds}`);
+  }
 
-    const rawMentions = await this.telegramGateway.fetchMentionedTopicsInForums(
-      allowedChatIds,
-      onProgress,
-    );
-
+  async _hydrateRawItems(rawItems, useAppScheme) {
     const results = [];
-    for (const item of rawMentions) {
+    for (const item of rawItems) {
       const topicKey = TopicKey.fromCoordinates(
         item.chatId,
         item.topicId,
@@ -89,5 +91,39 @@ export class FetchMentionedTopics {
 
     results.sort((a, b) => b.lastMessageDate - a.lastMessageDate);
     return results;
+  }
+
+  async executeFromCache({
+    allowedChatIds,
+    useAppScheme,
+    maxAgeMs = DEFAULT_CACHE_MAX_AGE_MS,
+  }) {
+    this.topicRepository.purgeExpired();
+    const allowlistHash = this._computeAllowlistHash(allowedChatIds);
+    const cached = this.topicRepository.getCachedTopics(allowlistHash);
+
+    if (!cached) return null;
+    if (Date.now() - cached.updatedAt > maxAgeMs) return null;
+
+    const items = await this._hydrateRawItems(cached.items, useAppScheme);
+    return {
+      items,
+      updatedAt: cached.updatedAt,
+    };
+  }
+
+  async execute({ allowedChatIds, useAppScheme, onProgress }) {
+    this.topicRepository.purgeExpired();
+    onProgress?.("Loading Telegram chats...");
+
+    const rawMentions = await this.telegramGateway.fetchMentionedTopicsInForums(
+      allowedChatIds,
+      onProgress,
+    );
+
+    const allowlistHash = this._computeAllowlistHash(allowedChatIds);
+    this.topicRepository.setCachedTopics(allowlistHash, rawMentions);
+
+    return this._hydrateRawItems(rawMentions, useAppScheme);
   }
 }

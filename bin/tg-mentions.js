@@ -2,6 +2,7 @@
 import crypto from "node:crypto";
 
 import { resolveAppPaths } from "#infrastructure/os/AppPaths.js";
+import { ProcessLock } from "#infrastructure/os/ProcessLock.js";
 import {
   copyTextToClipboard,
   isTelegramDesktopInstalled,
@@ -28,7 +29,7 @@ import { runAllowlistChecklistTui } from "#presentation/tui/AllowlistChecklistTu
 import { createNpmSpinner } from "#presentation/tui/Spinner.js";
 import { promptLine, term } from "#presentation/tui/TerminalHelpers.js";
 import { runVimTui } from "#presentation/tui/TopicsVimTui.js";
-import {} from "#infrastructure/os/UriLauncher.js";
+
 // Suppress Node's ExperimentalWarning for built-in node:sqlite
 const originalEmitWarning = process.emitWarning;
 process.emitWarning = (warning, ...args) => {
@@ -76,201 +77,219 @@ if (cliArgs.selectChats && policy.enforcedByPolicy) {
   );
 }
 
-// 1. Load or provision Telegram API credentials in OS Vault
-let rawApiId = vault.getSecret(API_ID_ACCOUNT) || process.env.TG_API_ID?.trim();
-let apiHash =
-  vault.getSecret(API_HASH_ACCOUNT) || process.env.TG_API_HASH?.trim();
-let apiId = Number(rawApiId);
+// Acquire single-instance PID lock before opening TDLib / SQLite
+const processLock = new ProcessLock(paths.configDir);
+processLock.acquire();
 
-if (!apiId || !apiHash) {
-  term.bold("Telegram API credentials not found in OS credential store.\n");
-  term("Get them at https://my.telegram.org -> API development tools\n\n");
+let dbMasterKeyBuf = null;
+let cryptoService = null;
+let topicRepository = null;
+let client = null;
 
-  if (!apiId) {
-    const inputId = (await promptLine("Enter your TG_API_ID: ")).trim();
-    apiId = Number(inputId);
+function cleanupResources() {
+  if (Buffer.isBuffer(dbMasterKeyBuf)) dbMasterKeyBuf.fill(0);
+  cryptoService?.zeroAll();
+  processLock.release();
+}
+
+process.on("SIGINT", () => {
+  cleanupResources();
+  process.exit(130);
+});
+process.on("SIGTERM", () => {
+  cleanupResources();
+  process.exit(143);
+});
+process.on("exit", () => {
+  cleanupResources();
+});
+
+try {
+  // 1. Load or provision Telegram API credentials in OS Vault
+  let rawApiId =
+    vault.getSecret(API_ID_ACCOUNT) || process.env.TG_API_ID?.trim();
+  let apiHash =
+    vault.getSecret(API_HASH_ACCOUNT) || process.env.TG_API_HASH?.trim();
+  let apiId = Number(rawApiId);
+
+  if (!apiId || !apiHash) {
+    term.bold("Telegram API credentials not found in OS credential store.\n");
+    term("Get them at https://my.telegram.org -> API development tools\n\n");
+
+    if (!apiId) {
+      const inputId = (await promptLine("Enter your TG_API_ID: ")).trim();
+      apiId = Number(inputId);
+      if (!Number.isInteger(apiId) || apiId <= 0) {
+        throw new Error("Invalid TG_API_ID: must be a positive integer.");
+      }
+      vault.setSecret(API_ID_ACCOUNT, String(apiId));
+    }
+    if (!apiHash) {
+      apiHash = (await promptLine("Enter your TG_API_HASH: ")).trim();
+      if (!/^[0-9a-fA-F]{32}$/.test(apiHash)) {
+        throw new Error(
+          "Invalid TG_API_HASH: expected a 32-character hex string.",
+        );
+      }
+      vault.setSecret(API_HASH_ACCOUNT, apiHash);
+    }
+    term.green("Saved API credentials to OS credential store.\n\n");
+  } else {
     if (!Number.isInteger(apiId) || apiId <= 0) {
       throw new Error("Invalid TG_API_ID: must be a positive integer.");
     }
-    vault.setSecret(API_ID_ACCOUNT, String(apiId));
-  }
-  if (!apiHash) {
-    apiHash = (await promptLine("Enter your TG_API_HASH: ")).trim();
     if (!/^[0-9a-fA-F]{32}$/.test(apiHash)) {
       throw new Error(
         "Invalid TG_API_HASH: expected a 32-character hex string.",
       );
     }
+    vault.setSecret(API_ID_ACCOUNT, String(apiId));
     vault.setSecret(API_HASH_ACCOUNT, apiHash);
+    if (process.env.TG_API_ID || process.env.TG_API_HASH) {
+      await envStore.removeKey("TG_API_ID");
+      await envStore.removeKey("TG_API_HASH");
+    }
   }
-  term.green("Saved API credentials to OS credential store.\n\n");
-} else {
-  if (!Number.isInteger(apiId) || apiId <= 0) {
-    throw new Error("Invalid TG_API_ID: must be a positive integer.");
-  }
-  if (!/^[0-9a-fA-F]{32}$/.test(apiHash)) {
-    throw new Error("Invalid TG_API_HASH: expected a 32-character hex string.");
-  }
-  vault.setSecret(API_ID_ACCOUNT, String(apiId));
-  vault.setSecret(API_HASH_ACCOUNT, apiHash);
-  if (process.env.TG_API_ID || process.env.TG_API_HASH) {
-    await envStore.removeKey("TG_API_ID");
-    await envStore.removeKey("TG_API_HASH");
-  }
-}
 
-// 2. Provision Master Encryption Key & Derived Subkeys
-let dbMasterKeyBuf = vault.getMasterKeyBuffer(KEYCHAIN_ACCOUNT);
-if (!dbMasterKeyBuf) {
-  const legacyEnvKey = process.env.TG_DB_ENCRYPTION_KEY?.trim();
-  dbMasterKeyBuf =
-    legacyEnvKey && /^[0-9a-fA-F]{64}$/.test(legacyEnvKey)
-      ? Buffer.from(legacyEnvKey, "hex")
-      : crypto.randomBytes(32);
+  // 2. Provision Master Encryption Key & Derived Subkeys
+  dbMasterKeyBuf = vault.getMasterKeyBuffer(KEYCHAIN_ACCOUNT);
+  if (!dbMasterKeyBuf) {
+    const legacyEnvKey = process.env.TG_DB_ENCRYPTION_KEY?.trim();
+    dbMasterKeyBuf =
+      legacyEnvKey && /^[0-9a-fA-F]{64}$/.test(legacyEnvKey)
+        ? Buffer.from(legacyEnvKey, "hex")
+        : crypto.randomBytes(32);
 
-  try {
-    vault.setMasterKeyBuffer(KEYCHAIN_ACCOUNT, dbMasterKeyBuf);
-    if (legacyEnvKey) {
-      await envStore.removeKey("TG_DB_ENCRYPTION_KEY");
-      term.green(
-        "Migrated TG_DB_ENCRYPTION_KEY from .env to OS credential store.\n",
+    try {
+      vault.setMasterKeyBuffer(KEYCHAIN_ACCOUNT, dbMasterKeyBuf);
+      if (legacyEnvKey) {
+        await envStore.removeKey("TG_DB_ENCRYPTION_KEY");
+        term.green(
+          "Migrated TG_DB_ENCRYPTION_KEY from .env to OS credential store.\n",
+        );
+      }
+    } catch (err) {
+      dbMasterKeyBuf.fill(0);
+      throw new Error(
+        `Refusing to store DB encryption key in plaintext .env: OS credential store unavailable (${err.message}). ` +
+          `Ensure macOS Keychain, Windows DPAPI, or Linux secret-tool (libsecret) is available.`,
       );
     }
-  } catch (err) {
-    dbMasterKeyBuf.fill(0);
-    throw new Error(
-      `Refusing to store DB encryption key in plaintext .env: OS credential store unavailable (${err.message}). ` +
-        `Ensure macOS Keychain, Windows DPAPI, or Linux secret-tool (libsecret) is available.`,
-    );
-  }
-}
-
-const cryptoService = new CryptoService(dbMasterKeyBuf);
-const auditLogger = new HashChainAuditLogger({
-  auditLogPath: paths.auditLogPath,
-  retentionMs: policy.retentionMs,
-  cryptoService,
-});
-await auditLogger.init();
-
-const topicRepository = new SqliteTopicRepository({
-  dbPath: paths.sqlitePath,
-  retentionMs: policy.retentionMs,
-  cryptoService,
-});
-
-// 3. Initialize Verified TDLib Client & Login
-const clientFactory = new TdlibClientFactory({
-  dbPath: paths.dbPath,
-  filesPath: paths.filesPath,
-  proxy: policy.proxy,
-});
-
-const client = await clientFactory.createAndLogin({
-  masterKeyBuf: dbMasterKeyBuf,
-  apiId,
-  apiHash,
-  promptLine,
-});
-apiHash = null;
-
-function cleanupSecrets() {
-  if (Buffer.isBuffer(dbMasterKeyBuf)) dbMasterKeyBuf.fill(0);
-  cryptoService.zeroAll();
-}
-
-process.on("SIGINT", () => {
-  cleanupSecrets();
-  process.exit(130);
-});
-process.on("SIGTERM", () => {
-  cleanupSecrets();
-  process.exit(143);
-});
-
-const telegramGateway = new TdlibTelegramGateway(client);
-
-// 4. Configure Corporate Allowlist if missing or requested
-let allowedChatIds = policy.allowedChatIds;
-if (cliArgs.selectChats || !allowedChatIds) {
-  if (!allowedChatIds && !cliArgs.selectChats) {
-    term.yellow(
-      `Corporate policy: TG_ALLOWED_CHAT_IDS is not configured in ${paths.envPath}.\nLaunching interactive group selector...\n`,
-    );
   }
 
-  const configureAllowlist = new ConfigureAllowlist({
-    telegramGateway,
-    envStore,
-    auditLogger,
-    selectForumsUi: runAllowlistChecklistTui,
+  cryptoService = new CryptoService(dbMasterKeyBuf);
+  const auditLogger = new HashChainAuditLogger({
+    auditLogPath: paths.auditLogPath,
+    retentionMs: policy.retentionMs,
+    cryptoService,
+  });
+  await auditLogger.init();
+
+  topicRepository = new SqliteTopicRepository({
+    dbPath: paths.sqlitePath,
+    retentionMs: policy.retentionMs,
+    cryptoService,
   });
 
-  try {
+  // 3. Initialize Verified TDLib Client & Login
+  const clientFactory = new TdlibClientFactory({
+    dbPath: paths.dbPath,
+    filesPath: paths.filesPath,
+    proxy: policy.proxy,
+  });
+
+  client = await clientFactory.createAndLogin({
+    masterKeyBuf: dbMasterKeyBuf,
+    apiId,
+    apiHash,
+    promptLine,
+  });
+  apiHash = null;
+
+  const telegramGateway = new TdlibTelegramGateway(client);
+
+  // 4. Configure Corporate Allowlist if missing or requested
+  let allowedChatIds = policy.allowedChatIds;
+  if (cliArgs.selectChats || !allowedChatIds) {
+    if (!allowedChatIds && !cliArgs.selectChats) {
+      term.yellow(
+        `Corporate policy: TG_ALLOWED_CHAT_IDS is not configured in ${paths.envPath}.\nLaunching interactive group selector...\n`,
+      );
+    }
+
+    const configureAllowlist = new ConfigureAllowlist({
+      telegramGateway,
+      envStore,
+      auditLogger,
+      selectForumsUi: runAllowlistChecklistTui,
+    });
+
     allowedChatIds = await configureAllowlist.execute(allowedChatIds);
     term.green(
       `Saved ${allowedChatIds.size} corporate chat ID(s) to TG_ALLOWED_CHAT_IDS in ${paths.envPath}\n\n`,
     );
-  } catch (err) {
-    topicRepository.close();
-    await client.close();
-    cleanupSecrets();
-    throw err;
+
+    if (cliArgs.selectChats) {
+      process.exit(0);
+    }
   }
 
-  if (cliArgs.selectChats) {
-    topicRepository.close();
-    await client.close();
-    cleanupSecrets();
+  // 5. Fetch Mentioned & Unread Topics (with encrypted SQLite cache + background sync)
+  const useAppScheme = isTelegramDesktopInstalled({
+    forceWeb: cliArgs.web,
+    requireDesktopApp: policy.requireDesktopApp,
+  });
+
+  const fetchMentionedTopics = new FetchMentionedTopics({
+    telegramGateway,
+    topicRepository,
+    cryptoService,
+    auditLogger,
+  });
+  const hideTopic = new HideTopic({ topicRepository, auditLogger });
+  const unhideTopic = new UnhideTopic({ topicRepository, auditLogger });
+
+  let allResults = null;
+  let initialSyncPromise = null;
+
+  if (!cliArgs.open && process.stdin.isTTY) {
+    const cached = await fetchMentionedTopics.executeFromCache({
+      allowedChatIds,
+      useAppScheme,
+    });
+    if (cached && cached.items.length > 0) {
+      allResults = cached.items;
+      initialSyncPromise = fetchMentionedTopics.execute({
+        allowedChatIds,
+        useAppScheme,
+      });
+    }
+  }
+
+  if (!allResults) {
+    const spinner = createNpmSpinner();
+    spinner.start("Loading Telegram chats...");
+    try {
+      allResults = await fetchMentionedTopics.execute({
+        allowedChatIds,
+        useAppScheme,
+        onProgress: (msg) => spinner.update(msg),
+      });
+    } finally {
+      spinner.stop();
+    }
+  }
+
+  if (allResults.length === 0 && !initialSyncPromise) {
+    term("No active mentioned or unread topics found.\n");
     process.exit(0);
   }
-}
 
-// 5. Fetch Mentioned Topics & Launch TUI
-const useAppScheme = isTelegramDesktopInstalled({
-  forceWeb: cliArgs.web,
-  requireDesktopApp: policy.requireDesktopApp,
-});
-
-const fetchMentionedTopics = new FetchMentionedTopics({
-  telegramGateway,
-  topicRepository,
-  cryptoService,
-  auditLogger,
-});
-const hideTopic = new HideTopic({ topicRepository, auditLogger });
-const unhideTopic = new UnhideTopic({ topicRepository, auditLogger });
-
-const spinner = createNpmSpinner();
-spinner.start("Loading Telegram chats...");
-
-let allResults;
-try {
-  allResults = await fetchMentionedTopics.execute({
-    allowedChatIds,
-    useAppScheme,
-    onProgress: (msg) => spinner.update(msg),
-  });
-} catch (err) {
-  spinner.stop();
-  topicRepository.close();
-  cleanupSecrets();
-  throw err;
-}
-
-spinner.stop();
-
-if (allResults.length === 0) {
-  term("No active mentioned topics found.\n");
-  topicRepository.close();
-  await client.close();
-  cleanupSecrets();
-  process.exit(0);
-}
-
-try {
   if (cliArgs.open) {
-    const first = allResults.find((r) => r.hideMode === null) ?? allResults[0];
+    const first =
+      allResults.find((r) => r.hasMention && r.hideMode === null) ??
+      allResults.find((r) => r.hideMode === null) ??
+      allResults[0];
     term(`Opening ${first.topicName}...\n`);
     openUri(first.link, {
       requireDesktopApp: policy.requireDesktopApp,
@@ -280,6 +299,7 @@ try {
     await runVimTui({
       initialItems: allResults,
       initialShowAll: cliArgs.all,
+      initialSyncPromise,
       onReload: (onProgress) =>
         fetchMentionedTopics.execute({
           allowedChatIds,
@@ -300,8 +320,14 @@ try {
     });
   }
 } finally {
-  topicRepository.close();
-  await client.close();
-  cleanupSecrets();
+  topicRepository?.close();
+  if (client) {
+    try {
+      await client.close();
+    } catch {
+      // Ignore close errors on shutdown
+    }
+  }
+  cleanupResources();
 }
 process.exit(0);
