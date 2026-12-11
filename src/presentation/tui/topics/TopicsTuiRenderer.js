@@ -65,13 +65,14 @@ function renderHeader({
   sortDir,
   searchQuery,
   isReloading,
+  spinnerFrame,
 }) {
   const bufferTabs = TOPIC_BUFFERS.map((b, idx) =>
     idx === activeBufferIdx ? `[${b.name}]` : ` ${b.name} `,
   ).join("");
 
   const filterBadge = searchQuery ? ` [/${searchQuery}]` : "";
-  const reloadBadge = isReloading ? " [syncing...]" : "";
+  const reloadBadge = isReloading ? ` [${spinnerFrame} syncing...]` : "";
   const sortBadge = ` [${effectiveSortBy} ${sortDir === "asc" ? "↑" : "↓"}]`;
   const headerText = ` ${bufferTabs} (${visibleCount}/${totalCount})${sortBadge}${filterBadge}${reloadBadge}`;
 
@@ -149,16 +150,31 @@ function renderTopicRows({
   cursor,
   bufferId,
   effectiveSortBy,
+  isReloading,
+  spinnerFrame,
+  loadingProgress,
 }) {
+  const emptyMidRow = Math.max(0, Math.floor(viewportHeight / 2) - 1);
+
   for (let r = 0; r < viewportHeight; r++) {
     term.moveTo(1, 2 + r).eraseLine();
     const idx = scrollOffset + r;
 
     if (idx >= displayRows.length) {
-      if (visibleCount === 0 && r === 0) {
+      if (visibleCount === 0 && isReloading && r === emptyMidRow) {
+        const msg = loadingProgress || "Syncing topics from Telegram...";
+        term.cyan.bold(padOrTruncate(`  ${spinnerFrame} ${msg}`, cols));
+      } else if (visibleCount === 0 && isReloading && r === emptyMidRow + 1) {
         term.dim(
           padOrTruncate(
-            "  No topics in this buffer. Press 'gt' to switch view, 'r' to reload, or Esc to clear filter.",
+            "    You can switch views (gt/gT) or run :allowlist while syncing.",
+            cols,
+          ),
+        );
+      } else if (visibleCount === 0 && !isReloading && r === 0) {
+        term.dim(
+          padOrTruncate(
+            "  No topics in this buffer. Press 'gt' to switch view, 'r' to reload, ':allowlist' for groups, or Esc to clear filter.",
             cols,
           ),
         );
@@ -250,7 +266,7 @@ function renderCommandBar({ cols, rows, mode, commandBuffer, presetsCount }) {
     term.styleReset();
   } else {
     term.dim(
-      "gt/gT: switch view • :ls/:b • y/Y: copy link • h: hide • s: snooze • m/M: msg/mention • S: sort • r: reload",
+      "gt/gT: view • :allowlist • y/Y: copy • h: hide • s: snooze • m/M: msg/@ • S: sort • r: reload",
     );
     term.styleReset();
   }
@@ -258,9 +274,10 @@ function renderCommandBar({ cols, rows, mode, commandBuffer, presetsCount }) {
 
 export class TopicsTuiRenderer {
   render(viewState) {
-    const cols = Math.max(40, term.width || 80);
-    const rows = Math.max(12, term.height || 24);
-    const viewportHeight = Math.max(3, rows - 3);
+    const cols = viewState.cols ?? Math.max(40, term.width || 80);
+    const rows = viewState.rows ?? Math.max(12, term.height || 24);
+    const viewportHeight =
+      viewState.viewportHeight ?? Math.max(3, rows - 3);
 
     const {
       listState,
@@ -274,6 +291,8 @@ export class TopicsTuiRenderer {
       activeSnoozePresets,
       statusMsg,
       statusIsError,
+      spinnerFrame = "⠋",
+      loadingProgress = "",
     } = viewState;
 
     term.hideCursor(true);
@@ -287,6 +306,7 @@ export class TopicsTuiRenderer {
       sortDir: listState.sortDir,
       searchQuery: listState.searchQuery,
       isReloading: listState.isReloading,
+      spinnerFrame,
     });
 
     if (mode === "SNOOZE_DATE" && visible[cursor]) {
@@ -307,6 +327,9 @@ export class TopicsTuiRenderer {
         cursor,
         bufferId: listState.currentBuffer.id,
         effectiveSortBy: listState.effectiveSortBy,
+        isReloading: listState.isReloading,
+        spinnerFrame,
+        loadingProgress,
       });
     }
 

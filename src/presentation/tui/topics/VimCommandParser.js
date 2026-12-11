@@ -186,12 +186,7 @@ export function parseVimCommand(
     case "chats":
     case "groups":
     case "allowlist":
-      return {
-        type: "STATUS",
-        message:
-          "Run `tg-mentions --allowlist` anytime to update allowed groups",
-        isError: false,
-      };
+      return { type: "OPEN_ALLOWLIST" };
 
     case "clear":
       return { type: "CLEAR_FILTER" };
@@ -226,7 +221,7 @@ export function parseVimCommand(
       return {
         type: "STATUS",
         message:
-          ":b [1|2|3|mentions|all|unread] | :bn/:bp | :ls | :hide | :sort [msg|mention] [asc|desc] | :r | :q",
+          ":b [1|2|3|mentions|all|unread] | :bn/:bp | :ls | :allowlist | :hide | :sort [msg|mention] [asc|desc] | :r | :q",
         isError: false,
       };
 

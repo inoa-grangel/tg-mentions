@@ -4,8 +4,8 @@ export class TopicFeedService {
   }
 
   /**
-   * Loads topics using cache-first + background sync when enabled,
-   * or performs a direct foreground fetch when cache is bypassed or empty.
+   * Loads topics using non-blocking cache-first + background sync when preferCache is true
+   * (even on cold start when cache is empty), or performs a foreground fetch when bypassed.
    *
    * @returns {Promise<{
    *   items: Array<object>,
@@ -24,19 +24,19 @@ export class TopicFeedService {
         allowedChatIds,
         useAppScheme,
       });
+      const cachedItems = cached?.items ?? [];
 
-      if (cached && cached.items.length > 0) {
-        const syncPromise = this.fetchMentionedTopics.execute({
-          allowedChatIds,
-          useAppScheme,
-        });
+      const syncPromise = this.fetchMentionedTopics.execute({
+        allowedChatIds,
+        useAppScheme,
+        onProgress,
+      });
 
-        return {
-          items: cached.items,
-          syncPromise,
-          fromCache: true,
-        };
-      }
+      return {
+        items: cachedItems,
+        syncPromise,
+        fromCache: cachedItems.length > 0,
+      };
     }
 
     const items = await this.fetchMentionedTopics.execute({
